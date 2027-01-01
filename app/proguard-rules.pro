@@ -1,0 +1,5 @@
+-keep class com.musiqa.app.player.PlaybackService { *; }
+-dontwarn org.jetbrains.annotations.**
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+-dontwarn org.checkerframework.**
