@@ -22,6 +22,13 @@ data class Settings(
     val onlineLyrics: Boolean = true,
     val radioCountry: String = "EG",
     val haptics: Boolean = true,
+    /** ألوان التطبيق من أكثر 3 ألوان في غلاف ما يُشغَّل الآن. */
+    val artTheme: Boolean = false,
+    /** لون التمييز المختار (ARGB)، و0 يعني اللون الافتراضي. */
+    val accent: Long = 0L,
+    /** معرّف الخط العربي واللاتيني من مكتبة الخطوط، والفارغ يعني الخط الافتراضي. */
+    val fontAr: String = "",
+    val fontLa: String = "",
 )
 
 /** حالة المستخدم المحلية: المفضلة والسجل والقوائم والإعدادات. كلها على الجهاز فقط. */
@@ -96,6 +103,10 @@ object Store {
         onlineLyrics = sp.getBoolean("onlineLyrics", true),
         radioCountry = sp.getString("radioCountry", "EG")!!,
         haptics = sp.getBoolean("haptics", true),
+        artTheme = sp.getBoolean("artTheme", false),
+        accent = sp.getLong("accent", 0L),
+        fontAr = sp.getString("fontAr", "") ?: "",
+        fontLa = sp.getString("fontLa", "") ?: "",
     )
 
     fun updateSettings(f: (Settings) -> Settings) {
@@ -106,6 +117,8 @@ object Store {
             .putBoolean("rm", s.reduceMotion).putBoolean("rt", s.reduceTransparency).putBoolean("hc", s.highContrast)
             .putBoolean("onlineLyrics", s.onlineLyrics).putString("radioCountry", s.radioCountry)
             .putBoolean("haptics", s.haptics)
+            .putBoolean("artTheme", s.artTheme).putLong("accent", s.accent)
+            .putString("fontAr", s.fontAr).putString("fontLa", s.fontLa)
             .apply()
     }
 

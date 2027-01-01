@@ -1,6 +1,7 @@
 package com.musiqa.app
 
 import android.app.Application
+import com.musiqa.app.data.ArtTheme
 import com.musiqa.app.data.SpotifyAuth
 import com.musiqa.app.data.Store
 import com.musiqa.app.data.Updater
@@ -14,6 +15,7 @@ class MusiqaApp : Application() {
         Updater.init(this)
         SpotifyAuth.init(this)
         Widgets.bind(this)
+        ArtTheme.bind(this)
     }
 
     companion object {

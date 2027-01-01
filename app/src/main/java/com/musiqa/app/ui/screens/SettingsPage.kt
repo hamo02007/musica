@@ -3,6 +3,7 @@ package com.musiqa.app.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,33 +19,30 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.musiqa.app.BuildConfig
+import com.musiqa.app.data.ArtTheme
+import com.musiqa.app.data.FontLib
 import com.musiqa.app.data.MediaRepo
 import com.musiqa.app.data.PerfMode
-import com.musiqa.app.data.Spotify
-import com.musiqa.app.data.SpotifyAuth
 import com.musiqa.app.data.Store
 import com.musiqa.app.data.ThemeMode
 import com.musiqa.app.data.Updater
@@ -54,6 +52,8 @@ import com.musiqa.app.ui.components.Icon
 import com.musiqa.app.ui.components.Page
 import com.musiqa.app.ui.components.Txt
 import com.musiqa.app.ui.components.press
+import com.musiqa.app.ui.theme.ACCENTS
+import com.musiqa.app.ui.theme.Fonts
 import com.musiqa.app.ui.theme.Hap
 import com.musiqa.app.ui.theme.Haptics
 import com.musiqa.app.ui.theme.LocalColors
@@ -147,45 +147,63 @@ private fun InfoRow(label: String, value: String) {
     }
 }
 
-/** حقل نصي بسيط داخل مجموعة الإعدادات (اتجاه LTR للمعرّفات). */
+/** دوائر الألوان الثلاثة المستخرجة من الغلاف الحالي. */
 @Composable
-private fun FieldRow(label: String, value: String, hint: String, onChange: (String) -> Unit) {
+private fun ArtSwatches(colors: List<Int>) {
     val c = LocalColors.current
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Txt(label, T.body, modifier = Modifier.width(88.dp))
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Box(Modifier.weight(1f).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Txt(hint, T.body, c.text2, maxLines = 1)
-                BasicTextField(
-                    value = value,
-                    onValueChange = onChange,
-                    singleLine = true,
-                    textStyle = T.body.copy(color = c.text, fontFamily = T.num.fontFamily),
-                    cursorBrush = SolidColor(c.accent),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+        Txt(if (colors.isEmpty()) "شغّل أغنية لها غلاف" else "ألوان الغلاف الحالي", T.body, c.text2, Modifier.weight(1f))
+        colors.forEach { col ->
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(26.dp).clip(CircleShape).background(Color(col)).border(1.dp, c.sep, CircleShape))
         }
     }
 }
 
-/** صف بعنوان وسطر ثانٍ، يفتح رابطًا في Spotify. */
+/** صف خط في المكتبة: الاسم بخطه الفعلي بعد التنزيل، ثم تنزيل / استخدام / مستخدم. */
 @Composable
-private fun LinkRow(title: String, sub: String, onClick: () -> Unit) {
+private fun FontRow(item: FontLib.Item, installed: Boolean, busy: Boolean, inUse: Boolean, onUse: () -> Unit, onRemove: () -> Unit) {
     val c = LocalColors.current
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).press(title, 1f, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val ctx = LocalContext.current
+    val fam: FontFamily? = remember(item.id, installed) { if (installed) Fonts.family(item.id) else null }
+    val sample = if (item.arabic) "موسيقى تُطرب الروح 123" else "The quick brown fox 123"
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Txt(title, T.body, maxLines = 1)
-            if (sub.isNotBlank()) Txt(sub, T.footnote, c.text2, maxLines = 1)
+            Txt(item.name, if (fam != null) T.body.copy(fontFamily = fam) else T.body, maxLines = 1)
+            Txt(if (fam != null) sample else item.style, if (fam != null) T.footnote.copy(fontFamily = fam) else T.footnote, c.text2, maxLines = 1)
+        }
+        Spacer(Modifier.width(8.dp))
+        when {
+            busy -> Txt("جارٍ التنزيل…", T.footnote, c.text2)
+            inUse -> Ic(Icon.Check, c.accent, 20.dp, stroke = 2.4f)
+            installed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).press("حذف ${item.family}", .9f) { onRemove() }, contentAlignment = Alignment.Center) { Ic(Icon.Trash, c.text2, 18.dp) }
+                Box(
+                    Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(18.dp)).background(c.fill2)
+                        .press("استخدام ${item.family}", .94f, Hap.Light) { onUse() }.padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Txt("استخدام", T.sub, c.accent) }
+            }
+            else -> Box(
+                Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(18.dp)).background(c.fill2)
+                    .press("تنزيل ${item.family}", .94f, Hap.Light) {
+                        FontLib.download(item) { ok -> Ui.toast(if (ok) Icon.Check else Icon.X, if (ok) "نُزّل ${item.family}" else "تعذّر تنزيل الخط") }
+                        Haptics.fire(ctx, Hap.Light)
+                    }.padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) { Txt("تنزيل", T.sub, c.accent) }
         }
     }
 }
 
 private fun sizeLabel(b: Long): String? =
     if (b <= 0) null else String.format(Locale.US, "%.1f MB", b / 1_048_576.0)
+
+private fun setFonts(ar: String? = null, la: String? = null) {
+    Store.updateSettings { it.copy(fontAr = ar ?: it.fontAr, fontLa = la ?: it.fontLa) }
+    val s = Store.settings.value
+    Fonts.apply(s.fontAr, s.fontLa)
+}
 
 @Composable
 fun SettingsPage() {
@@ -197,7 +215,11 @@ fun SettingsPage() {
     val lib by MediaRepo.lib.collectAsState()
     val up by Updater.state.collectAsState()
     val autoUp by Updater.auto.collectAsState()
-    val sp by SpotifyAuth.state.collectAsState()
+    val art by ArtTheme.colors.collectAsState()
+    val installed by FontLib.installed.collectAsState()
+    val busy by FontLib.busy.collectAsState()
+    var arOpen by remember { mutableStateOf(false) }
+    var laOpen by remember { mutableStateOf(false) }
     Page("الإعدادات", null, back = true) {
         item("t", "lt") { Txt("الإعدادات", T.largeTitle, modifier = Modifier.padding(horizontal = d.e, vertical = 4.dp)) }
         item("g1", "g") {
@@ -205,6 +227,83 @@ fun SettingsPage() {
                 ChoiceRow("داكن", s.theme == ThemeMode.Dark) { Store.updateSettings { it.copy(theme = ThemeMode.Dark) } }; Sep()
                 ChoiceRow("فاتح", s.theme == ThemeMode.Light) { Store.updateSettings { it.copy(theme = ThemeMode.Light) } }; Sep()
                 ChoiceRow("حسب النظام", s.theme == ThemeMode.System) { Store.updateSettings { it.copy(theme = ThemeMode.System) } }
+            }
+        }
+        // ---------- الألوان ----------
+        item("gc", "g") {
+            Group(
+                "الألوان",
+                if (s.artTheme) "تتغير ألوان التطبيق مع كل أغنية حسب أكثر 3 ألوان في غلافها، مع ضبط تلقائي يحافظ على وضوح النص."
+                else "اختر لون التمييز للأزرار والعناصر النشطة.",
+            ) {
+                ToggleRow("ألوان من غلاف الأغنية", s.artTheme, "يأخذ التطبيق ألوانه من الأغنية التي تُشغَّل الآن.") { v -> Store.updateSettings { it.copy(artTheme = v) } }
+                Sep()
+                if (s.artTheme) {
+                    ArtSwatches(art)
+                } else {
+                    LazyRow(
+                        Modifier.padding(vertical = 10.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        item("def") {
+                            val sel = s.accent == 0L
+                            Box(
+                                Modifier.size(44.dp).press("اللون الافتراضي", .9f, Hap.Light) { Store.updateSettings { it.copy(accent = 0L) } },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(Modifier.size(32.dp).clip(CircleShape).background(Color(0xFFFA2D48)).border(if (sel) 3.dp else 0.dp, c.text, CircleShape))
+                            }
+                        }
+                        items(ACCENTS, key = { it.second }) { (name, argb) ->
+                            val sel = s.accent == argb
+                            Box(
+                                Modifier.size(44.dp).press(name, .9f, Hap.Light) { Store.updateSettings { it.copy(accent = argb) } },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(Modifier.size(32.dp).clip(CircleShape).background(Color(argb.toInt())).border(if (sel) 3.dp else 0.dp, c.text, CircleShape))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // ---------- الخطوط ----------
+        item("gf", "g") {
+            Group("الخطوط", "خطوط مفتوحة الترخيص من Google Fonts. نزّل الخط مرة واحدة، ويعمل بعدها بلا اتصال.") {
+                val ar = FontLib.find(s.fontAr)
+                val la = FontLib.find(s.fontLa)
+                InfoRow("الخط العربي", ar?.family ?: "IBM Plex Sans Arabic"); Sep()
+                InfoRow("الخط اللاتيني والأرقام", la?.family ?: "Inter"); Sep()
+                ActionRow(if (arOpen) "إخفاء مكتبة الخطوط العربية" else "مكتبة الخطوط العربية", value = "${FontLib.AR.size}") { arOpen = !arOpen }; Sep()
+                ActionRow(if (laOpen) "إخفاء مكتبة الخطوط اللاتينية" else "مكتبة الخطوط اللاتينية", value = "${FontLib.LA.size}") { laOpen = !laOpen }
+                if (s.fontAr.isNotEmpty() || s.fontLa.isNotEmpty()) {
+                    Sep(); ActionRow("العودة إلى الخطوط الافتراضية", c.danger) { setFonts("", "") }
+                }
+            }
+        }
+        if (arOpen) {
+            item("gfa-h", "g") { Txt("الخطوط العربية", T.footnote, c.text2, Modifier.padding(start = d.e + 16.dp, top = 16.dp, bottom = 6.dp)) }
+            items(FontLib.AR, key = { "fa" + it.id }, contentType = { "font" }) { f ->
+                Box(Modifier.padding(start = d.e, end = d.e, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(c.bg2)) {
+                    FontRow(
+                        f, f.id in installed, f.id in busy, s.fontAr == f.id,
+                        onUse = { setFonts(ar = f.id) },
+                        onRemove = { if (s.fontAr == f.id) setFonts(ar = ""); FontLib.remove(f.id) },
+                    )
+                }
+            }
+        }
+        if (laOpen) {
+            item("gfl-h", "g") { Txt("الخطوط اللاتينية والأرقام", T.footnote, c.text2, Modifier.padding(start = d.e + 16.dp, top = 16.dp, bottom = 6.dp)) }
+            items(FontLib.LA, key = { "fl" + it.id }, contentType = { "font" }) { f ->
+                Box(Modifier.padding(start = d.e, end = d.e, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(c.bg2)) {
+                    FontRow(
+                        f, f.id in installed, f.id in busy, s.fontLa == f.id,
+                        onUse = { setFonts(la = f.id) },
+                        onRemove = { if (s.fontLa == f.id) setFonts(la = ""); FontLib.remove(f.id) },
+                    )
+                }
             }
         }
         item("g2", "g") {
@@ -285,69 +384,9 @@ fun SettingsPage() {
                 ToggleRow("التحقق تلقائيًا", autoUp, "مرة يوميًا عند فتح التطبيق.") { v -> Updater.setAuto(v) }
             }
         }
-        // ---------- Spotify (ميزة اختيارية) ----------
-        item("g9", "g") {
-            val clip = LocalClipboardManager.current
-            val foot = if (!sp.enabled) {
-                "ميزة اختيارية. ما دامت متوقفة لا يتصل التطبيق بحساب Spotify، وتبقى روابط Spotify والبودكاست تعمل كما هي."
-            } else if (!sp.loggedIn) {
-                "أنشئ تطبيقًا في لوحة Spotify for Developers، وأضف رابط الرجوع المنسوخ في Redirect URIs، ثم الصق Client ID هنا. في وضع التطوير يعمل التسجيل لحسابك وللحسابات المضافة في Users Management فقط."
-            } else {
-                "الضغط على أي عنصر يفتحه في تطبيق Spotify."
-            }
-            Group("Spotify", foot) {
-                ToggleRow("تسجيل الدخول بحساب Spotify", sp.enabled) { v -> SpotifyAuth.setEnabled(v) }
-                if (sp.enabled) {
-                    Sep()
-                    if (!sp.loggedIn) {
-                        FieldRow("Client ID", sp.clientId, "الصق هنا") { SpotifyAuth.setClientId(it) }; Sep()
-                        ActionRow("نسخ رابط الرجوع", value = SpotifyAuth.REDIRECT) {
-                            clip.setText(AnnotatedString(SpotifyAuth.REDIRECT)); Ui.toast(Icon.Check, "نُسخ الرابط")
-                        }; Sep()
-                        ActionRow(if (sp.busy) "جارٍ تسجيل الدخول…" else "تسجيل الدخول", enabled = !sp.busy && sp.clientId.isNotBlank()) {
-                            SpotifyAuth.login(ctx)
-                        }
-                    } else {
-                        InfoRow(sp.profile?.name ?: "حساب Spotify", if (sp.profile?.product == "premium") "Premium" else (sp.profile?.product ?: "")); Sep()
-                        ActionRow(if (sp.busy) "جارٍ التحديث…" else "تحديث البيانات", enabled = !sp.busy) { SpotifyAuth.refresh() }; Sep()
-                        ActionRow("تسجيل الخروج", c.danger) {
-                            Ui.confirm("تسجيل الخروج من Spotify؟", "سيُحذف رمز الدخول من هذا الجهاز فقط.", "خروج") { SpotifyAuth.logout() }
-                        }
-                    }
-                    sp.error?.let { e -> Sep(); Txt(e, T.footnote, c.danger, Modifier.padding(16.dp), maxLines = 5) }
-                }
-            }
-        }
-        if (sp.enabled && sp.loggedIn && sp.playlists.isNotEmpty()) {
-            item("g10", "g") {
-                Group("قوائمي على Spotify") {
-                    sp.playlists.forEachIndexed { i, p ->
-                        if (i > 0) Sep()
-                        LinkRow(p.title, p.sub) { Spotify.open(ctx, p.url) }
-                    }
-                }
-            }
-        }
-        if (sp.enabled && sp.loggedIn && sp.recent.isNotEmpty()) {
-            item("g11", "g") {
-                Group("شغّلته مؤخرًا على Spotify") {
-                    sp.recent.forEachIndexed { i, t ->
-                        if (i > 0) Sep()
-                        LinkRow(t.title, t.sub) { Spotify.open(ctx, t.url) }
-                    }
-                }
-            }
-        }
         item("g7", "g") {
             Group("حول التطبيق") {
-                Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Txt("الإصدار", T.body, modifier = Modifier.weight(1f)); Txt(BuildConfig.VERSION_NAME, T.body.copy(fontFamily = T.num.fontFamily), c.text2)
-                }
-                Sep()
-                Txt(
-                    "الراديو: دليل Radio Browser المفتوح.\nالكلمات: قاعدة LRCLIB المفتوحة.\nالموسيقى: ملفاتك على الجهاز.",
-                    T.footnote, c.text2, Modifier.padding(16.dp), maxLines = 6,
-                )
+                InfoRow("الإصدار", BuildConfig.VERSION_NAME)
             }
         }
     }

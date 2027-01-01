@@ -5,15 +5,24 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -22,8 +31,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.ColorUtils
+import com.musiqa.app.data.ArtTheme
+import com.musiqa.app.data.FontLib
 import com.musiqa.app.data.PerfMode
 import com.musiqa.app.data.Settings
+import com.musiqa.app.data.Store
 
 // ---------------- الألوان (DESIGN_SYSTEM §2) ----------------
 @Immutable
@@ -84,6 +97,49 @@ fun colorsFor(dark: Boolean, hc: Boolean): Colors = if (dark) Colors(
     rim = Color.White.copy(alpha = .70f),
 )
 
+/** ألوان التمييز الجاهزة في الإعدادات (بلا نيون، ومعدّلة تلقائيًا للتباين). */
+val ACCENTS: List<Pair<String, Long>> = listOf(
+    "أحمر" to 0xFFFA2D48, "وردي" to 0xFFFF375F, "برتقالي" to 0xFFFF9F0A, "ذهبي" to 0xFFD4AF37,
+    "أخضر" to 0xFF30D158, "نعناعي" to 0xFF63E6BE, "فيروزي" to 0xFF40C8E0, "أزرق" to 0xFF0A84FF, "رمادي" to 0xFF8E8E93,
+)
+
+/** يضبط اللون حتى يحقق تباينًا لا يقل عن 4.5:1 مع خلفية التطبيق. */
+private fun readable(argb: Int, dark: Boolean): Int {
+    var c = argb or 0xFF000000.toInt()
+    var i = 0
+    if (dark) while (ColorUtils.calculateLuminance(c) < 0.22 && i < 12) { c = ColorUtils.blendARGB(c, android.graphics.Color.WHITE, .15f); i++ }
+    else while (ColorUtils.calculateLuminance(c) > 0.18 && i < 12) { c = ColorUtils.blendARGB(c, android.graphics.Color.BLACK, .15f); i++ }
+    return c
+}
+
+private fun mix(base: Color, tint: Int, k: Float): Color = Color(ColorUtils.blendARGB(base.toArgb(), tint or 0xFF000000.toInt(), k))
+
+/** ألوان التطبيق النهائية: الافتراضية، أو لون تمييز مختار، أو أكثر 3 ألوان في غلاف الأغنية. */
+fun themedColors(base: Colors, s: Settings, art: List<Int>): Colors {
+    if (s.artTheme && art.isNotEmpty()) {
+        val c1 = art[0]
+        val c2 = art.getOrElse(1) { c1 }
+        val c3 = art.getOrElse(2) { c2 }
+        // التمييز: أكثر الألوان الثلاثة تشبعًا، ثم يُضبط للتباين
+        val hsl = FloatArray(3)
+        val vivid = art.maxByOrNull { ColorUtils.colorToHSL(it, hsl); hsl[1] * (1f - kotlin.math.abs(hsl[2] - .5f)) } ?: c1
+        val accent = Color(readable(vivid, base.dark))
+        return if (base.dark) base.copy(
+            accent = accent,
+            bg = mix(base.bg, c1, .16f), bg2 = mix(base.bg2, c2, .18f), bg3 = mix(base.bg3, c3, .18f),
+            tabFill = mix(Color(0xFF1C1C20), c1, .18f).copy(alpha = base.tabFill.alpha),
+            miniFill = mix(Color(0xFF1C1C20), c1, .18f).copy(alpha = base.miniFill.alpha),
+        ) else base.copy(
+            accent = accent,
+            bg = mix(base.bg, c1, .06f), bg2 = mix(base.bg2, c2, .10f), bg3 = mix(base.bg3, c3, .05f),
+            tabFill = mix(Color.White, c1, .08f).copy(alpha = base.tabFill.alpha),
+            miniFill = mix(Color.White, c1, .08f).copy(alpha = base.miniFill.alpha),
+        )
+    }
+    if (s.accent != 0L) return base.copy(accent = Color(readable(s.accent.toInt(), base.dark)))
+    return base
+}
+
 /** ألوان شاشة التشغيل (ثابتة على الداكن). */
 object NP {
     val text = Color.White
@@ -100,12 +156,19 @@ object Fonts {
         private set
     var latin: FontFamily = FontFamily.Default
         private set
+    private var defAr: FontFamily = FontFamily.Default
+    private var defLa: FontFamily = FontFamily.Default
     private var loaded = false
 
-    /** الخطوط تُضاف للمشروع أثناء البناء السحابي؛ وإن غابت يُستخدم خط النظام. */
+    /** يزيد عند تغيير الخط، فيعيد التطبيق رسم النصوص بالخط الجديد. */
+    var version by mutableIntStateOf(0)
+        private set
+
+    /** الخطوط الافتراضية تُضاف أثناء البناء السحابي؛ وإن غابت يُستخدم خط النظام. ثم يُطبَّق اختيار المستخدم. */
     fun load(ctx: Context) {
         if (loaded) return
         loaded = true
+        FontLib.init(ctx)
         val files = runCatching { ctx.assets.list("fonts")?.toSet() ?: emptySet() }.getOrDefault(emptySet())
         fun f(name: String, w: FontWeight): androidx.compose.ui.text.font.Font? =
             if (name in files) androidx.compose.ui.text.font.Font(path = "fonts/$name", assetManager = ctx.assets, weight = w) else null
@@ -115,14 +178,35 @@ object Fonts {
             f("IBMPlexSansArabic-SemiBold.ttf", FontWeight.SemiBold),
             f("IBMPlexSansArabic-Bold.ttf", FontWeight.Bold),
         )
-        if (ar.size == 4) arabic = FontFamily(ar)
+        if (ar.size == 4) defAr = FontFamily(ar)
         val la = listOfNotNull(
             f("Inter-Regular.ttf", FontWeight.Normal),
             f("Inter-Medium.ttf", FontWeight.Medium),
             f("Inter-SemiBold.ttf", FontWeight.SemiBold),
             f("Inter-Bold.ttf", FontWeight.Bold),
         )
-        if (la.size == 4) latin = FontFamily(la)
+        if (la.size == 4) defLa = FontFamily(la)
+        val s = Store.settings.value
+        arabic = family(s.fontAr) ?: defAr
+        latin = family(s.fontLa) ?: defLa
+    }
+
+    /** يطبّق الخط المختار فورًا. */
+    fun apply(arId: String, laId: String) {
+        arabic = family(arId) ?: defAr
+        latin = family(laId) ?: defLa
+        version++
+    }
+
+    /** عائلة خط منزّل من المكتبة؛ الأوزان الناقصة تُستبدل بأقرب وزن متوفر. */
+    fun family(id: String): FontFamily? {
+        val files = FontLib.files(id)
+        if (files.isEmpty()) return null
+        val fonts = FontLib.WEIGHTS.map { w ->
+            val near = files.keys.minByOrNull { kotlin.math.abs(it - w) }!!
+            androidx.compose.ui.text.font.Font(files.getValue(near), FontWeight(w))
+        }
+        return runCatching { FontFamily(fonts) }.getOrNull()
     }
 }
 
@@ -200,12 +284,24 @@ val LocalFx = staticCompositionLocalOf { Fx(PerfMode.Balanced, false, false, tru
 
 @Composable
 fun MusiqaTheme(dark: Boolean, s: Settings, sysReduceMotion: Boolean, dims: Dims, content: @Composable () -> Unit) {
+    val art by ArtTheme.colors.collectAsState()
+    val base = remember(dark, s.highContrast) { colorsFor(dark, s.highContrast) }
+    val target = remember(base, s.artTheme, s.accent, art) { themedColors(base, s, art) }
+    // انتقال ناعم بين ألوان الأغاني (يُلغى مع تقليل الحركة أو الوضع الخفيف)
+    val calm = s.reduceMotion || sysReduceMotion || s.perf == PerfMode.Lite
+    val spec = if (calm) snap<Color>() else tween<Color>(600)
+    val accent by animateColorAsState(target.accent, spec, label = "acc")
+    val bg by animateColorAsState(target.bg, spec, label = "bg")
+    val bg2 by animateColorAsState(target.bg2, spec, label = "bg2")
+    val bg3 by animateColorAsState(target.bg3, spec, label = "bg3")
+    val colors = target.copy(accent = accent, bg = bg, bg2 = bg2, bg3 = bg3)
     CompositionLocalProvider(
-        LocalColors provides colorsFor(dark, s.highContrast),
+        LocalColors provides colors,
         LocalDims provides dims,
         LocalFx provides Fx(s.perf, s.reduceMotion || sysReduceMotion, s.reduceTransparency, s.haptics),
-        content = content,
-    )
+    ) {
+        key(Fonts.version) { content() }
+    }
 }
 
 // ---------------- الحركة (DESIGN_SYSTEM §8) ----------------

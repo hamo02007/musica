@@ -236,7 +236,6 @@ fun PodcastScreen() {
     val follows by PodStore.follows.collectAsState()
     val recent by PodStore.recent.collectAsState()
     val played by PodStore.played.collectAsState()
-    val links by PodStore.links.collectAsState()
     var lang by remember { mutableIntStateOf(0) }
     val country = if (lang == 0) "eg" else "us"
     var top by remember(country) { mutableStateOf<List<Show>?>(null) }
@@ -246,7 +245,6 @@ fun PodcastScreen() {
         fresh = follows.take(8).flatMap { PodcastRepo.episodes(ctx, it).second.take(3) }.sortedByDescending { it.date }.take(15)
     }
     var q by remember { mutableStateOf("") }
-    var link by remember { mutableStateOf("") }
     val sq = if (d.tablet) 170.dp else 140.dp
 
     Page("بودكاست", Tab.Podcast, state = state) {
@@ -295,49 +293,6 @@ fun PodcastScreen() {
         if (fresh.isNotEmpty()) {
             item("h-new", "sh") { SectionHeader("جديد من برامجك", Modifier.padding(start = d.e, end = d.e, top = 24.dp, bottom = 4.dp)) }
             items(fresh, key = { "f" + it.key }, contentType = { "ep" }) { e -> EpisodeRow(e, showName = true) }
-        }
-
-        // ---------- Spotify ----------
-        item("h-sp", "sh") { SectionHeader("سبوتيفاي", Modifier.padding(start = d.e, end = d.e, top = 24.dp, bottom = 4.dp), sub = "الصق رابط أغنية أو ألبوم أو بودكاست ليفتح في تطبيق Spotify") }
-        item("sp-add", "spadd") {
-            Row(Modifier.padding(horizontal = d.e, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp)).background(c.fill3).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                    if (link.isEmpty()) Txt("https://open.spotify.com/…", T.body, c.text3)
-                    BasicTextField(link, { link = it.trim() }, singleLine = true, textStyle = T.body.copy(color = c.text), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
-                }
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    Modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).background(c.accent).press("إضافة الرابط", .95f, Hap.Light) {
-                        val r = Spotify.parse(link)
-                        if (r == null) Ui.toast(Icon.X, "الرابط ليس من Spotify")
-                        else { PodStore.addLink(r.url, r.label); link = ""; Ui.toast(Icon.Check, "أُضيف الرابط") }
-                    }.padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Txt("إضافة", T.headline, Color.White) }
-            }
-        }
-        items(links, key = { "l" + it.first }, contentType = { "link" }) { (u, label) ->
-            val r = Spotify.parse(u)
-            Row(
-                Modifier.fillMaxWidth().height(56.dp).press("فتح في Spotify", .98f) { Spotify.open(ctx, u) }.padding(start = d.e),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF1DB954)), contentAlignment = Alignment.Center) { Ic(Icon.Wave, Color.Black, 20.dp, stroke = 2.4f) }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Txt(label.ifBlank { r?.label ?: "محتوى" }, T.body)
-                    Txt(r?.uri ?: u, T.caption1.copy(fontFamily = T.num.fontFamily), c.text2)
-                }
-                Box(Modifier.size(44.dp).press("حذف الرابط", .9f) { PodStore.removeLink(u) }, contentAlignment = Alignment.Center) { Ic(Icon.X, c.text2, 16.dp) }
-            }
-        }
-        item("sp-app", "spapp") {
-            Txt(
-                if (Spotify.installed(ctx)) "افتح Spotify" else "ثبّت Spotify من المتجر", T.body, c.accent,
-                Modifier.padding(horizontal = d.e, vertical = 10.dp).press("Spotify", .97f) {
-                    if (Spotify.installed(ctx)) Spotify.open(ctx, "https://open.spotify.com") else Spotify.installFromStore(ctx)
-                },
-            )
         }
 
         // ---------- اكتشاف: عربي / English ----------
