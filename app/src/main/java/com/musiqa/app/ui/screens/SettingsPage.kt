@@ -152,7 +152,7 @@ private fun InfoRow(label: String, value: String) {
 private fun ArtSwatches(colors: List<Int>) {
     val c = LocalColors.current
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Txt(if (colors.isEmpty()) "شغّل أغنية لها غلاف" else "ألوان الغلاف الحالي", T.body, c.text2, Modifier.weight(1f))
+        Txt(if (colors.isEmpty()) "شغّل أغنية لها غلاف" else "هوية الغلاف الحالي", T.body, c.text2, Modifier.weight(1f))
         colors.forEach { col ->
             Spacer(Modifier.width(8.dp))
             Box(Modifier.size(26.dp).clip(CircleShape).background(Color(col)).border(1.dp, c.sep, CircleShape))
@@ -233,10 +233,10 @@ fun SettingsPage() {
         item("gc", "g") {
             Group(
                 "الألوان",
-                if (s.artTheme) "تتغير ألوان التطبيق مع كل أغنية حسب أكثر 3 ألوان في غلافها، مع ضبط تلقائي يحافظ على وضوح النص."
+                if (s.artTheme) "يأخذ التطبيق روح الغلاف: أرضيته تصبح جو التطبيق، ولونه المميز للأزرار، ولونه الثانوي للنصوص الفرعية — مع الحفاظ على وضوح القراءة."
                 else "اختر لون التمييز للأزرار والعناصر النشطة.",
             ) {
-                ToggleRow("ألوان من غلاف الأغنية", s.artTheme, "يأخذ التطبيق ألوانه من الأغنية التي تُشغَّل الآن.") { v -> Store.updateSettings { it.copy(artTheme = v) } }
+                ToggleRow("هوية الغلاف", s.artTheme, "التطبيق يلبس شكل الأغنية التي تُشغَّل الآن.") { v -> Store.updateSettings { it.copy(artTheme = v) } }
                 Sep()
                 if (s.artTheme) {
                     ArtSwatches(art)

@@ -114,26 +114,43 @@ private fun readable(argb: Int, dark: Boolean): Int {
 
 private fun mix(base: Color, tint: Int, k: Float): Color = Color(ColorUtils.blendARGB(base.toArgb(), tint or 0xFF000000.toInt(), k))
 
-/** ألوان التطبيق النهائية: الافتراضية، أو لون تمييز مختار، أو أكثر 3 ألوان في غلاف الأغنية. */
+private fun hsl(c: Int): FloatArray = FloatArray(3).also { ColorUtils.colorToHSL(c or 0xFF000000.toInt(), it) }
+private fun tone(h: Float, s: Float, l: Float): Color = Color(ColorUtils.HSLToColor(floatArrayOf(h, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))))
+
+/**
+ * ألوان التطبيق النهائية.
+ * مع «هوية الغلاف» يأخذ التطبيق روح الغلاف على طريقة أبل: الأرضية تصبح جو التطبيق كله
+ * بنفس صبغتها وتشبعها (مع ضبط الإضاءة للوضع الداكن/الفاتح)، واللون الأساسي للغلاف يصبح لون
+ * التمييز، والثانوي يلوّن النص الفرعي. لا يُخلط لونان معًا أبدًا.
+ */
 fun themedColors(base: Colors, s: Settings, art: List<Int>): Colors {
-    if (s.artTheme && art.isNotEmpty()) {
-        val c1 = art[0]
-        val c2 = art.getOrElse(1) { c1 }
-        val c3 = art.getOrElse(2) { c2 }
-        // التمييز: أكثر الألوان الثلاثة تشبعًا، ثم يُضبط للتباين
-        val hsl = FloatArray(3)
-        val vivid = art.maxByOrNull { ColorUtils.colorToHSL(it, hsl); hsl[1] * (1f - kotlin.math.abs(hsl[2] - .5f)) } ?: c1
-        val accent = Color(readable(vivid, base.dark))
-        return if (base.dark) base.copy(
-            accent = accent,
-            bg = mix(base.bg, c1, .16f), bg2 = mix(base.bg2, c2, .18f), bg3 = mix(base.bg3, c3, .18f),
-            tabFill = mix(Color(0xFF1C1C20), c1, .18f).copy(alpha = base.tabFill.alpha),
-            miniFill = mix(Color(0xFF1C1C20), c1, .18f).copy(alpha = base.miniFill.alpha),
-        ) else base.copy(
-            accent = accent,
-            bg = mix(base.bg, c1, .06f), bg2 = mix(base.bg2, c2, .10f), bg3 = mix(base.bg3, c3, .05f),
-            tabFill = mix(Color.White, c1, .08f).copy(alpha = base.tabFill.alpha),
-            miniFill = mix(Color.White, c1, .08f).copy(alpha = base.miniFill.alpha),
+    if (s.artTheme && art.size >= 4) {
+        val g = hsl(art[0])
+        val h = g[0]
+        val sat = if (g[1] < .08f) 0f else g[1].coerceIn(.18f, .62f) // الأغلفة الرمادية تبقى محايدة
+        val primary = readable(art[1], base.dark)
+        val secondary = art[2]
+        val d = base.dark
+        val bgL = if (d) (g[2] * .35f).coerceIn(.07f, .15f) else (.9f + g[2] * .07f).coerceIn(.9f, .97f)
+        val step = if (d) .055f else -.04f
+        val bg = tone(h, sat, bgL)
+        val bg2 = tone(h, sat * .85f, bgL + step)
+        val bg3 = tone(h, sat * .75f, bgL + step * 2)
+        val ink = if (d) tone(hsl(primary)[0], .25f, .97f) else tone(hsl(primary)[0], .35f, .08f)
+        val sub = Color(readable(secondary, d)).copy(alpha = if (d) .72f else .78f)
+        val acc = Color(primary)
+        return base.copy(
+            accent = acc,
+            bg = bg, bg2 = bg2, bg3 = bg3,
+            text = ink, text2 = sub, text3 = ink.copy(alpha = .34f),
+            sep = ink.copy(alpha = if (d) .16f else .14f),
+            fill2 = ink.copy(alpha = if (d) .14f else .08f), fill3 = ink.copy(alpha = if (d) .10f else .06f),
+            tabFill = tone(h, sat, bgL + step * 1.5f).copy(alpha = base.tabFill.alpha),
+            miniFill = tone(h, sat, bgL + step * 1.5f).copy(alpha = base.miniFill.alpha),
+            menuFill = tone(h, sat * .8f, bgL + step * 2.5f).copy(alpha = base.menuFill.alpha),
+            hudFill = tone(h, sat * .8f, bgL + step * 2.5f).copy(alpha = base.hudFill.alpha),
+            pillSel = acc.copy(alpha = if (d) .22f else .16f),
+            rowHl = acc.copy(alpha = .10f),
         )
     }
     if (s.accent != 0L) return base.copy(accent = Color(readable(s.accent.toInt(), base.dark)))
@@ -294,7 +311,11 @@ fun MusiqaTheme(dark: Boolean, s: Settings, sysReduceMotion: Boolean, dims: Dims
     val bg by animateColorAsState(target.bg, spec, label = "bg")
     val bg2 by animateColorAsState(target.bg2, spec, label = "bg2")
     val bg3 by animateColorAsState(target.bg3, spec, label = "bg3")
-    val colors = target.copy(accent = accent, bg = bg, bg2 = bg2, bg3 = bg3)
+    val text by animateColorAsState(target.text, spec, label = "tx")
+    val text2 by animateColorAsState(target.text2, spec, label = "tx2")
+    val tabFill by animateColorAsState(target.tabFill, spec, label = "tab")
+    val miniFill by animateColorAsState(target.miniFill, spec, label = "mini")
+    val colors = target.copy(accent = accent, bg = bg, bg2 = bg2, bg3 = bg3, text = text, text2 = text2, tabFill = tabFill, miniFill = miniFill)
     CompositionLocalProvider(
         LocalColors provides colors,
         LocalDims provides dims,

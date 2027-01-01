@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Size
+import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import com.musiqa.app.player.Player
 import kotlinx.coroutines.CoroutineScope
@@ -27,12 +28,16 @@ import java.net.URL
 import kotlin.math.abs
 
 /**
- * يستخرج أكثر 3 ألوان هيمنة في غلاف ما يُشغَّل الآن (حسب عدد البكسلات في Palette).
- * لا يعمل إطلاقًا إلا إذا فعّل المستخدم «ألوان من غلاف الأغنية».
+ * هوية الغلاف على طريقة Apple Music: لا دمج للألوان، بل قراءة لدور كل لون في الغلاف.
+ *  - [0] الأرضية: اللون المسيطر على حواف الغلاف (الجو العام).
+ *  - [1] اللون الأساسي: أبرز لون له حضور ويتباين مع الأرضية (توقيع الغلاف).
+ *  - [2] الثانوي و[3] الثالث: ألوان مساندة من الغلاف نفسه تتباين مع الأرضية.
+ * لا يعمل إلا إذا فعّل المستخدم «هوية الغلاف».
  */
 object ArtTheme {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _colors = MutableStateFlow<List<Int>>(emptyList())
+    /** [أرضية، أساسي، ثانوي، ثالث] أو قائمة فارغة. */
     val colors: StateFlow<List<Int>> = _colors.asStateFlow()
     private val cache = HashMap<String, List<Int>>()
     @Volatile private var bound = false
@@ -57,16 +62,53 @@ object ArtTheme {
     }
 
     private fun extract(ctx: Context, t: Track): List<Int> {
-        val b = load(ctx, t.art, 160) ?: return emptyList()
-        val p = Palette.from(b).maximumColorCount(16).generate()
-        val out = ArrayList<Int>(3)
-        for (sw in p.swatches.sortedByDescending { it.population }) {
-            val c = sw.rgb
-            if (out.none { dist(it, c) < 70 }) out += c
-            if (out.size == 3) break
+        val src = load(ctx, t.art, 160) ?: return emptyList()
+        val b = Bitmap.createScaledBitmap(src, 64, 64, true)
+        val bg = edgeColor(b)
+        val p = Palette.from(b).maximumColorCount(24).clearFilters().generate()
+        val total = p.swatches.sumOf { it.population }.coerceAtLeast(1)
+        // مرشحو الألوان: لهم حضور حقيقي ويتباينون مع الأرضية
+        val cands = p.swatches
+            .filter { it.population * 100 / total >= 1 && ColorUtils.calculateContrast(it.rgb or OPAQUE, bg) >= 2.2 }
+            .sortedByDescending { score(it.rgb, it.population, total, bg) }
+        val out = ArrayList<Int>(4)
+        out += bg
+        for (sw in cands) {
+            if (out.drop(1).none { dist(it, sw.rgb) < 60 }) out += sw.rgb or OPAQUE
+            if (out.size == 4) break
         }
+        // غلاف أحادي اللون: نكمل بدرجات من الأرضية نفسها كما تفعل أبل
+        val light = ColorUtils.calculateLuminance(bg) > .5
+        while (out.size < 4) out += ColorUtils.blendARGB(bg, if (light) Color.BLACK else Color.WHITE, if (out.size == 1) .85f else .6f)
         return out
     }
+
+    /** أهمية اللون في هوية الغلاف: الحضور + الحيوية + البعد عن الأرضية. */
+    private fun score(c: Int, pop: Int, total: Int, bg: Int): Double {
+        val hsl = FloatArray(3); ColorUtils.colorToHSL(c, hsl)
+        val presence = Math.sqrt(pop.toDouble() / total)
+        val vivid = hsl[1] * (1f - abs(hsl[2] - .5f) * 1.4f).coerceAtLeast(.1f)
+        val contrast = (ColorUtils.calculateContrast(c or OPAQUE, bg) / 21.0)
+        return presence * 1.0 + vivid * .9 + contrast * .6
+    }
+
+    /** اللون المسيطر على إطار الغلاف (12% من كل حافة) بتجميع لوني بسيط. */
+    private fun edgeColor(b: Bitmap): Int {
+        val w = b.width; val h = b.height; val m = (w * .12f).toInt().coerceAtLeast(2)
+        val px = IntArray(w * h); b.getPixels(px, 0, w, 0, 0, w, h)
+        val cnt = HashMap<Int, IntArray>()
+        for (y in 0 until h) for (x in 0 until w) {
+            if (x in m until w - m && y in m until h - m) continue
+            val c = px[y * w + x]
+            val key = ((Color.red(c) shr 4) shl 8) or ((Color.green(c) shr 4) shl 4) or (Color.blue(c) shr 4)
+            val a = cnt.getOrPut(key) { IntArray(4) }
+            a[0]++; a[1] += Color.red(c); a[2] += Color.green(c); a[3] += Color.blue(c)
+        }
+        val best = cnt.values.maxByOrNull { it[0] } ?: return Color.BLACK
+        return Color.rgb(best[1] / best[0], best[2] / best[0], best[3] / best[0])
+    }
+
+    private const val OPAQUE = 0xFF000000.toInt()
 
     private fun dist(a: Int, b: Int): Int =
         abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b))
