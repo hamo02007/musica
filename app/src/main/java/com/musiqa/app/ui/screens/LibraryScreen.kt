@@ -156,12 +156,16 @@ fun LibListPage(kind: String) {
     val sel = remember { mutableStateListOf<Long>() }
     val canSelect = kind == "so" || kind == "fa"
 
-    Page(title, null, back = true, topActions = if (canSelect) @Composable {
-        Box(
-            Modifier.heightIn(min = 44.dp).press(if (selecting) "إلغاء" else "تحديد", .94f) { selecting = !selecting; sel.clear() }.padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) { Txt(if (selecting) "إلغاء" else "تحديد", T.body, c.accent) }
-    } else null) {
+    Page(title, null, back = true, topActions = {
+        if (canSelect) {
+            Box(
+                Modifier.heightIn(min = 44.dp).press(if (selecting) "إلغاء" else "تحديد", .94f) { selecting = !selecting; sel.clear() }.padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) { Txt(if (selecting) "إلغاء" else "تحديد", T.body, c.accent) }
+        } else {
+            Spacer(Modifier.width(44.dp))
+        }
+    }) {
         item("t", "lt") {
             Txt(if (selecting) (if (sel.isEmpty()) "اختر أغاني" else "${sel.size} محددة") else title, T.largeTitle, modifier = Modifier.padding(horizontal = d.e, vertical = 4.dp))
         }
