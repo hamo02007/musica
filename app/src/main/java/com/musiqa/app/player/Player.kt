@@ -150,6 +150,19 @@ object Player {
 
     fun pause() { exo?.pause() }
 
+    // ---------- معاينة العنصر المجاور (لسحب الأغاني والمحطات) ----------
+    /** العنصر الذي سيعمل عند «التالي»، أو null لو مفيش. */
+    fun peekNext(): Track? {
+        val q = _queue.value
+        return q.next.firstOrNull()
+            ?: q.ctx.firstOrNull()
+            ?: (if (q.repeat == Repeat.All) ctxOriginal.firstOrNull() else null)
+            ?: (if (q.autoplay) q.auto.firstOrNull() else null)
+    }
+
+    /** العنصر السابق الفعلي من السجل (أغنية أو محطة). */
+    fun peekPrev(): Track? = _queue.value.history.lastOrNull()
+
     // ---------- الأوامر ----------
     fun playList(list: List<Track>, index: Int = 0, ctxName: String = "", shuffle: Boolean? = null) {
         if (list.isEmpty()) return
@@ -204,10 +217,18 @@ object Player {
         refillAuto()
     }
 
+    /** زر «السابق»: يرجع لأول الأغنية لو عدّت 3 ثوانٍ (المحطات المباشرة ترجع للسابقة دائمًا). */
     fun previous() {
         val p = exo ?: return
-        if (p.currentPosition > 3000 || _queue.value.history.isEmpty()) { p.seekTo(0); return }
+        val live = _state.value.current?.isLive == true
+        if ((!live && p.currentPosition > 3000) || _queue.value.history.isEmpty()) { if (!live) p.seekTo(0); return }
+        previousTrack()
+    }
+
+    /** الرجوع للعنصر السابق فعليًا بدون قاعدة الـ3 ثوانٍ (يُستخدم مع السحب). */
+    fun previousTrack() {
         val q = _queue.value
+        if (q.history.isEmpty()) { if (_state.value.current?.isLive != true) exo?.seekTo(0); return }
         val prev = q.history.last()
         val cur = _state.value.current
         _queue.value = q.copy(history = q.history.dropLast(1), ctx = listOfNotNull(cur?.fresh()) + q.ctx)
@@ -301,8 +322,9 @@ object Player {
     // ---------- داخلي ----------
     private fun Track.fresh(): Track = copy()
 
+    /** السجل يضم الأغاني والمحطات عشان السحب للخلف يرجع للمحطة السابقة كمان. */
     private fun pushHistory(h: List<Track>, t: Track?): List<Track> =
-        if (t == null || t.isLive) h else (h + t).takeLast(100)
+        if (t == null || h.lastOrNull()?.key == t.key && t.isLive) h else (h + t).takeLast(100)
 
     private fun load(t: Track, play: Boolean) {
         val p = exo ?: return

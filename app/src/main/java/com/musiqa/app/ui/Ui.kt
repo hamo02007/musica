@@ -39,6 +39,7 @@ sealed interface Route {
     data class SeeAll(val key: String, val title: String) : Route
     data class Stations(val title: String, val tag: String) : Route
     data class LibList(val kind: String) : Route
+    /** جذر الإعدادات: الشريط والإيماءات والزجاج + الدخول لبقية الإعدادات. */
     data object SettingsR : Route
     /** اختيار متعدد لأغانٍ تُضاف إلى قائمة تشغيل. */
     data class PickSongs(val playlistId: String) : Route
@@ -68,6 +69,9 @@ sealed interface SheetReq {
 
 enum class NpMode { Cover, Lyrics, Queue }
 
+/** مفتاح صفحة الإعدادات العامة (يُمرَّر عبر SeeAll حتى لا يتغير شكل Route). */
+const val GENERAL_SETTINGS_KEY = "__settings_general"
+
 object Ui {
     var tab by mutableStateOf(Tab.Home)
     val stacks = mutableStateMapOf<Tab, List<Route>>().apply { Tab.entries.forEach { put(it, emptyList()) } }
@@ -77,6 +81,10 @@ object Ui {
     var chromeMin by mutableStateOf(false)
     var searchActive by mutableStateOf(false)
     var query by mutableStateOf("")
+
+    /** موضع صفحات التبويبات أثناء السحب (رقم الصفحة + الكسر) ليتبعه مؤشر الشريط. */
+    var pagerPos by mutableFloatStateOf(0f)
+    var pagerMoving by mutableStateOf(false)
 
     var npOpen by mutableStateOf(false)
     var npMode by mutableStateOf(NpMode.Cover)
@@ -134,6 +142,7 @@ object Ui {
     }
 
     fun back(): Boolean {
+        val first = LookStore.look.value.tabs.first()
         when {
             alert != null -> alert = null
             menu != null -> menu = null
@@ -142,7 +151,7 @@ object Ui {
             npOpen -> npOpen = false
             pop() -> {}
             searchActive -> exitSearch()
-            tab != Tab.Home -> { pushDir = 0; tab = Tab.Home }
+            tab != first -> { pushDir = 0; tab = first }
             else -> return false
         }
         return true

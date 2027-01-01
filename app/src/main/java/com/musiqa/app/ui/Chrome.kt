@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -34,6 +35,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +75,7 @@ import com.musiqa.app.ui.components.ArtImage
 import com.musiqa.app.ui.components.Ic
 import com.musiqa.app.ui.components.Icon
 import com.musiqa.app.ui.components.MarqueeTxt
+import com.musiqa.app.ui.components.TrackSwiper
 import com.musiqa.app.ui.components.Txt
 import com.musiqa.app.ui.components.glass
 import com.musiqa.app.ui.components.press
@@ -89,11 +92,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val TABS = listOf(Tab.Home, Tab.New, Tab.Radio, Tab.Podcast, Tab.Library)
-
 /**
- * الكروم العائم: شريط تبويب بخمسة تبويبات + زر بحث 62، والمشغل المصغّر فوقهما.
- * التصغير عند التمرير، وعدسة السحب، والجسر السائل نحو زر البحث، وتحوّل الزر إلى حقل.
+ * الكروم العائم: شريط تبويب (3–5 تبويبات حسب الإعدادات) + زر بحث 62، والمشغل المصغّر فوقهما.
+ * مؤشر التبويب يتبع سحب الصفحات لحظة بلحظة، والمشغل المصغّر يتسحب يمين/شمال بين العناصر.
  * الإحداثيات مطلقة (يسار→يمين) مع ترتيب RTL يدوي.
  */
 @Composable
@@ -102,15 +103,18 @@ fun Chrome() {
     val c = LocalColors.current
     val d = LocalDims.current
     val fx = LocalFx.current
+    val look = LocalLook.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val ps by Player.state.collectAsState()
     val hasMini = ps.current != null
-    val n = TABS.size
+    val tabs = look.tabs
+    val tabsNow = rememberUpdatedState(tabs)
+    val n = tabs.size
 
     val minP by animateFloatAsState(if (Ui.chromeMin && !Ui.searchActive) 1f else 0f, if (fx.reduceMotion) tween(180) else Motion.chrome(), label = "min")
     val srchP by animateFloatAsState(if (Ui.searchActive) 1f else 0f, if (fx.reduceMotion) tween(180) else Motion.chrome(), label = "srch")
-    val tabIdx = TABS.indexOf(Ui.tab)
+    val tabIdx = tabs.indexOf(Ui.tab)
     val selPos by animateFloatAsState(tabIdx.coerceAtLeast(0).toFloat(), if (fx.reduceMotion) tween(150) else Motion.soft(), label = "sel")
 
     var lensOn by remember { mutableStateOf(false) }
@@ -182,14 +186,19 @@ fun Chrome() {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                             val artS = lerp(38f, 34f, minP).dp
-                            Spacer(Modifier.width(lerp(14f, 10f, minP).dp))
-                            Box(Modifier.size(artS).onGloballyPositioned { Ui.miniArt = it.boundsInRoot() }) {
-                                ArtImage(t.art, Modifier.fillMaxSize(), RoundedCornerShape(lerp(8f, 7f, minP).dp), 96.dp, if (t.isLive) Icon.Radio else Icon.Note)
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                MarqueeTxt(t.title, T.sub.copy(fontWeight = FontWeight.SemiBold), c.text)
-                                if (minP < .5f) Txt(t.artist, T.footnote, c.text2)
+                            // الجزء ده بيتسحب فعليًا: الغلاف والعنوان بيتحركوا مع الإصبع والعنصر المجاور بيدخل
+                            TrackSwiper(Modifier.weight(1f).fillMaxHeight()) { tr, isCur ->
+                                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(Modifier.width(lerp(14f, 10f, minP).dp))
+                                    Box(Modifier.size(artS).then(if (isCur) Modifier.onGloballyPositioned { Ui.miniArt = it.boundsInRoot() } else Modifier)) {
+                                        ArtImage(tr.art, Modifier.fillMaxSize(), RoundedCornerShape(lerp(8f, 7f, minP).dp), 96.dp, if (tr.isLive) Icon.Radio else Icon.Note)
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        MarqueeTxt(tr.title, T.sub.copy(fontWeight = FontWeight.SemiBold), c.text)
+                                        if (minP < .5f) Txt(tr.artist, T.footnote, c.text2)
+                                    }
+                                }
                             }
                             Box(Modifier.size(44.dp).press(if (ps.playing) "إيقاف مؤقت" else "تشغيل", .86f, Hap.Soft) { Player.toggle() }, contentAlignment = Alignment.Center) {
                                 Ic(if (ps.playing) Icon.Pause else Icon.Play, c.text, 22.dp)
@@ -220,6 +229,7 @@ fun Chrome() {
                         .pointerInput(n) {
                             val tabPx = tabW.toPx()
                             fun idxAt(x: Float): Int = ((n - 1) - ((x - 4.dp.toPx()) / tabPx).toInt()).coerceIn(0, n - 1)
+                            fun tabAt(x: Float): Tab? = tabsNow.value.getOrNull(idxAt(x))
                             awaitEachGesture {
                                 val down = awaitFirstDown()
                                 var dragged = false
@@ -245,10 +255,10 @@ fun Chrome() {
                                         if (dragged) {
                                             lensOn = false
                                             if (overshoot > 44.dp.toPx()) Ui.enterSearch(ctx)
-                                            else Ui.selectTab(TABS[idxAt(ch.position.x)], ctx)
+                                            else tabAt(ch.position.x)?.let { Ui.selectTab(it, ctx) }
                                             overshoot = 0f
                                         } else {
-                                            Ui.selectTab(TABS[idxAt(ch.position.x)], ctx)
+                                            tabAt(ch.position.x)?.let { Ui.selectTab(it, ctx) }
                                         }
                                         break
                                     }
@@ -258,7 +268,11 @@ fun Chrome() {
                 ) {
                     if (tabIdx >= 0) {
                         Box(
-                            Modifier.absoluteOffset { IntOffset((4.dp.toPx() + ((n - 1) - selPos) * tabW.toPx()).roundToInt(), 4.dp.roundToPx()) }
+                            Modifier.absoluteOffset {
+                                // أثناء سحب الصفحات المؤشر يمشي مع الإصبع بالظبط
+                                val p = if (Ui.pagerMoving && Ui.tab != Tab.Search) Ui.pagerPos.coerceIn(0f, (n - 1).toFloat()) else selPos
+                                IntOffset((4.dp.toPx() + ((n - 1) - p) * tabW.toPx()).roundToInt(), 4.dp.roundToPx())
+                            }
                                 .size(tabW, 54.dp)
                                 .graphicsLayer { alpha = 1f - lensA * .6f }
                                 .clip(RoundedCornerShape(27.dp)).background(c.pillSel),
@@ -272,7 +286,7 @@ fun Chrome() {
                                 .glass(RoundedCornerShape(34.dp), if (c.dark) Color.White.copy(alpha = .16f) else Color.White.copy(alpha = .55f), live = false, elevation = 10.dp),
                         )
                     }
-                    TABS.forEachIndexed { i, tab ->
+                    tabs.forEachIndexed { i, tab ->
                         val x = 4.dp + tabW * ((n - 1) - i)
                         val on = i == tabIdx
                         Column(
@@ -291,8 +305,8 @@ fun Chrome() {
                             verticalArrangement = Arrangement.Center,
                         ) {
                             val tint = if (on) c.accent else c.text
-                            Ic(if (on) tab.iconF else tab.icon, tint, 24.dp, stroke = if (on) 2.3f else 1.9f)
-                            Txt(tab.title, if (on) T.tab.copy(fontWeight = FontWeight.SemiBold) else T.tab, tint, align = TextAlign.Center)
+                            Ic(if (on) tab.iconF else tab.icon, tint, if (look.labels) 24.dp else 27.dp, stroke = if (on) 2.3f else 1.9f)
+                            if (look.labels) Txt(tab.title, if (on) T.tab.copy(fontWeight = FontWeight.SemiBold) else T.tab, tint, align = TextAlign.Center)
                         }
                     }
                 }
