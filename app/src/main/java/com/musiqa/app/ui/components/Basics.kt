@@ -38,12 +38,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -66,7 +68,9 @@ import com.musiqa.app.ui.theme.Hap
 import com.musiqa.app.ui.theme.Haptics
 import com.musiqa.app.ui.theme.LocalColors
 import com.musiqa.app.ui.theme.LocalFx
+import com.musiqa.app.ui.theme.Motion
 import com.musiqa.app.ui.theme.T
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // ---------------- النص ----------------
@@ -102,7 +106,7 @@ fun MarqueeTxt(text: String, style: TextStyle, color: Color, modifier: Modifier 
     )
 }
 
-// ---------------- الضغط (بلا Ripple) ----------------
+// ---------------- الضغط (بلا تأثير تموّج) ----------------
 /** ضغط بتصغير خفيف 0.96 ونابض عند الإفلات، مع تسمية للإتاحة. */
 fun Modifier.press(
     label: String? = null,
@@ -110,37 +114,32 @@ fun Modifier.press(
     haptic: Hap? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
-): Modifier = this.then(
-    Modifier.composedPress(label, scaleTo, haptic, enabled, onClick),
-)
-
-private fun Modifier.composedPress(label: String?, scaleTo: Float, haptic: Hap?, enabled: Boolean, onClick: () -> Unit): Modifier =
-    androidx.compose.ui.composed {
-        val ctx = LocalContext.current
-        var pressed by remember { mutableStateOf(false) }
-        val s by animateFloatAsState(if (pressed) scaleTo else 1f, com.musiqa.app.ui.theme.Motion.bouncy(), label = "press")
-        this
-            .graphicsLayer { scaleX = s; scaleY = s; alpha = if (enabled) 1f else .4f }
-            .semantics {
-                role = Role.Button
-                if (label != null) contentDescription = label
-                this.onClick(label) { if (enabled) onClick(); true }
-            }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectTapGestures(
-                    onPress = {
-                        pressed = true
-                        tryAwaitRelease()
-                        pressed = false
-                    },
-                    onTap = {
-                        haptic?.let { Haptics.fire(ctx, it) }
-                        onClick()
-                    },
-                )
-            }
-    }
+): Modifier = this.composed {
+    val ctx = LocalContext.current
+    var pressed by remember { mutableStateOf(false) }
+    val s by animateFloatAsState(if (pressed) scaleTo else 1f, Motion.bouncy(), label = "press")
+    Modifier
+        .graphicsLayer { scaleX = s; scaleY = s; alpha = if (enabled) 1f else .4f }
+        .semantics {
+            role = Role.Button
+            if (label != null) contentDescription = label
+            this.onClick(label) { if (enabled) onClick(); true }
+        }
+        .pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            detectTapGestures(
+                onPress = {
+                    pressed = true
+                    tryAwaitRelease()
+                    pressed = false
+                },
+                onTap = {
+                    haptic?.let { Haptics.fire(ctx, it) }
+                    onClick()
+                },
+            )
+        }
+}
 
 // ---------------- الأغلفة ----------------
 /** غلاف مولّد أصلي (تدرجات هندسية) للعناصر بلا صورة. */
@@ -196,7 +195,7 @@ fun ArtImage(ref: ArtRef, modifier: Modifier, shape: Shape, sizeHint: Dp, fallba
             val ib = remember(b) { b.asImageBitmap() }
             Image(ib, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value })
         } else if (fallbackIcon != null) {
-            Ic(fallbackIcon, Color.White.copy(alpha = .85f), size = (sizeHint * .3f).coerceAtMost(64.dp))
+            Ic(fallbackIcon, Color.White.copy(alpha = .85f), size = minOf(sizeHint * .3f, 64.dp))
         }
     }
 }
@@ -217,7 +216,7 @@ fun EqBars(playing: Boolean, color: Color, modifier: Modifier = Modifier, h: Dp 
                     .graphicsLayer {
                         val v = if (!playing || rm) listOf(.45f, .8f, .6f)[i] else when (i) { 0 -> a; 1 -> b; else -> c }
                         scaleY = v
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 1f)
+                        transformOrigin = TransformOrigin(.5f, 1f)
                     }
                     .background(color, RoundedCornerShape(1.dp)),
             )
@@ -282,6 +281,6 @@ fun EmptyState(icon: Icon, title: String, body: String, action: String? = null, 
 fun Skeleton(modifier: Modifier, shape: Shape = RoundedCornerShape(10.dp)) {
     val c = LocalColors.current
     var show by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(200); show = true }
+    LaunchedEffect(Unit) { delay(200); show = true }
     Box(modifier.clip(shape).background(if (show) c.fill3 else Color.Transparent))
 }
