@@ -30,6 +30,11 @@ private val GRID = listOf(r(4f, 4f, 7f, 7f, 2f), r(13f, 4f, 7f, 7f, 2f), r(4f, 1
 private const val WAVES = "M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.4 5.4a9.3 9.3 0 0 0 0 13.2M18.6 5.4a9.3 9.3 0 0 1 0 13.2"
 private val LIB = listOf(r(3.5f, 5f, 4f, 15f, 1.2f), r(9.5f, 5f, 4f, 15f, 1.2f), "M15.5 6.3l3.4-.9 2.9 13.6-3.4.9z")
 
+/** رمز البودكاست: حلقتا بث مفتوحتان من الأسفل + رأس دائري + ساق كبسولية. */
+private const val POD_RINGS = "M6.21 17.89A9 9 0 1 1 17.79 17.89M8.46 14.54A5 5 0 1 1 15.54 14.54"
+private val POD_HEAD = c(12f, 10.6f, 2.1f)
+private val POD_STEM = r(10.7f, 14.2f, 2.6f, 7.3f, 1.3f)
+
 /** عائلة أيقونات أصلية واحدة على شبكة 24، بنهايات دائرية (DESIGN_SYSTEM §9). */
 enum class Icon(internal val els: List<El>) {
     Home(listOf(El(HOME))), HomeF(listOf(El(HOME, fill = true))),
@@ -37,6 +42,8 @@ enum class Icon(internal val els: List<El>) {
     Radio(listOf(El(c(12f, 12f, 2f)), El(WAVES))),
     RadioF(listOf(El(c(12f, 12f, 2.6f), fill = true, stroke = false), El(WAVES, sw = 2.2f))),
     Lib(LIB.map { El(it) }), LibF(LIB.map { El(it, fill = true) }),
+    Podcast(listOf(El(POD_RINGS), El(POD_HEAD, fill = true, stroke = false), El(POD_STEM, fill = true, stroke = false))),
+    PodcastF(listOf(El(POD_RINGS, sw = 2.3f), El(c(12f, 10.6f, 2.5f), fill = true, stroke = false), El(r(10.5f, 14f, 3f, 7.6f, 1.5f), fill = true, stroke = false))),
     Search(listOf(El(c(10.8f, 10.8f, 6.3f)), El("M15.6 15.6 20 20"))),
     Play(listOf(El("M8 5.3c0-1 1.1-1.6 1.9-1.1l10 6.7c.8.5.8 1.7 0 2.2l-10 6.7C9.1 20.3 8 19.7 8 18.7z", fill = true, stroke = false))),
     Pause(listOf(El(r(6f, 4.5f, 4.4f, 15f, 1.6f), fill = true, stroke = false), El(r(13.6f, 4.5f, 4.4f, 15f, 1.6f), fill = true, stroke = false))),

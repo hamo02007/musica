@@ -26,7 +26,7 @@ enum class Tab(val title: String, val icon: Icon, val iconF: Icon) {
     Home("الرئيسية", Icon.Home, Icon.HomeF),
     New("جديد", Icon.Grid, Icon.GridF),
     Radio("الراديو", Icon.Radio, Icon.RadioF),
-    Podcast("بودكاست", Icon.Mic, Icon.Mic),
+    Podcast("بودكاست", Icon.Podcast, Icon.PodcastF),
     Library("المكتبة", Icon.Lib, Icon.LibF),
     Search("بحث", Icon.Search, Icon.Search),
 }
