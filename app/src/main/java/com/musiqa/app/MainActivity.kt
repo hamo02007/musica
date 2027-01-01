@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -33,20 +34,33 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.musiqa.app.data.MediaRepo
 import com.musiqa.app.data.PerfMode
+import com.musiqa.app.data.SpotifyAuth
 import com.musiqa.app.data.Store
 import com.musiqa.app.data.ThemeMode
+import com.musiqa.app.data.Updater
 import com.musiqa.app.player.PlaybackService
 import com.musiqa.app.player.Player
+import com.musiqa.app.ui.Route
 import com.musiqa.app.ui.Shell
+import com.musiqa.app.ui.Tab
 import com.musiqa.app.ui.Ui
+import com.musiqa.app.ui.components.Icon
 import com.musiqa.app.ui.screens.PermissionBridge
 import com.musiqa.app.ui.theme.Fonts
 import com.musiqa.app.ui.theme.Haptics
 import com.musiqa.app.ui.theme.MusiqaTheme
 import com.musiqa.app.ui.theme.dimsFor
+import com.musiqa.app.widget.Widgets
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var controller: ListenableFuture<MediaController>? = null
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         MediaRepo.start(this, hasAudioPermission())
@@ -110,6 +124,40 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+
+        if (savedInstanceState == null) handleIntent(intent)
+
+        // التحقق التلقائي من التحديثات (مرة يوميًا، إن كان مفعّلًا) وتنبيه خفيف عند توفر إصدار جديد
+        Updater.autoCheckIfDue(this)
+        uiScope.launch {
+            Updater.state.first { it is Updater.St.Available }
+            Ui.toast(Icon.Refresh, "يتوفر تحديث جديد من الإعدادات")
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** روابط الودجتس ورابط الرجوع من تسجيل الدخول بحساب Spotify. */
+    private fun handleIntent(i: Intent?) {
+        if (i == null) return
+        val data = i.data
+        when {
+            data != null && data.scheme == "musiqa-login" -> SpotifyAuth.handleRedirect(data)
+            i.action == Widgets.ACT_OPEN_ALBUM -> {
+                val id = i.getLongExtra(Widgets.EXTRA_ALBUM, -1L)
+                if (id >= 0) {
+                    Ui.npOpen = false
+                    Ui.pushDir = 0
+                    Ui.tab = Tab.Library
+                    Ui.push(Route.AlbumR(id))
+                }
+            }
+            i.action == Widgets.ACT_OPEN_NP -> if (Player.state.value.current != null) Ui.npOpen = true
+        }
     }
 
     /** على الأجهزة منخفضة الذاكرة يبدأ التطبيق بالوضع الخفيف، ما لم يختر المستخدم وضعًا بنفسه. */
@@ -133,5 +181,10 @@ class MainActivity : ComponentActivity() {
         controller?.let { MediaController.releaseFuture(it) }
         controller = null
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        uiScope.cancel()
+        super.onDestroy()
     }
 }

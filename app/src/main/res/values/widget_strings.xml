@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w_np_small">قيد التشغيل</string>
+    <string name="w_np_medium">قيد التشغيل مع التحكم</string>
+    <string name="w_np_large">قيد التشغيل وشغّلته مؤخرًا</string>
+    <string name="w_recent">شغّلته مؤخرًا</string>
+    <string name="w_np_small_desc">غلاف ما يُشغَّل الآن مع زر التشغيل.</string>
+    <string name="w_np_medium_desc">ما يُشغَّل الآن مع أزرار السابق والتشغيل والتالي.</string>
+    <string name="w_np_large_desc">ما يُشغَّل الآن، وأحدث الألبومات التي استمعت إليها.</string>
+    <string name="w_recent_desc">أحدث أربعة ألبومات استمعت إليها.</string>
+    <string name="w_label_now">يُشغَّل الآن</string>
+    <string name="w_label_recent">شغّلته مؤخرًا</string>
+    <string name="w_empty_title">موسيقى</string>
+    <string name="w_empty_sub">لا يوجد تشغيل الآن</string>
+</resources>
