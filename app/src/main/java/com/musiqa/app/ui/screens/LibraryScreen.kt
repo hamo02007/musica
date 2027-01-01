@@ -1,6 +1,7 @@
 package com.musiqa.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,15 +14,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.musiqa.app.data.ArtRef
 import com.musiqa.app.data.MediaRepo
@@ -31,6 +35,7 @@ import com.musiqa.app.data.songsCount
 import com.musiqa.app.player.Player
 import com.musiqa.app.ui.Item
 import com.musiqa.app.ui.Route
+import com.musiqa.app.ui.SheetReq
 import com.musiqa.app.ui.Tab
 import com.musiqa.app.ui.Ui
 import com.musiqa.app.ui.components.AlbumCard
@@ -49,6 +54,7 @@ import com.musiqa.app.ui.components.art
 import com.musiqa.app.ui.components.ctxTarget
 import com.musiqa.app.ui.components.grid
 import com.musiqa.app.ui.components.press
+import com.musiqa.app.ui.theme.Hap
 import com.musiqa.app.ui.theme.LocalColors
 import com.musiqa.app.ui.theme.LocalDims
 import com.musiqa.app.ui.theme.T
@@ -63,7 +69,6 @@ val LIB_ROWS = mapOf(
 
 @Composable
 fun LibraryScreen() {
-    val ctx = LocalContext.current
     val c = LocalColors.current
     val d = LocalDims.current
     val lib by MediaRepo.lib.collectAsState()
@@ -118,7 +123,26 @@ fun LibraryScreen() {
     }
 }
 
-/** صفحات صفوف المكتبة: القوائم، الفنانون، الألبومات، الأغاني، المفضلة. */
+/** شريط إجراءات التحديد المتعدد. */
+@Composable
+private fun SelectionBar(count: Int, onPlay: () -> Unit, onNext: () -> Unit, onAdd: () -> Unit) {
+    val c = LocalColors.current
+    val d = LocalDims.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = d.e, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(Triple("تشغيل", Icon.Play, onPlay), Triple("التالي", Icon.PNext, onNext), Triple("إلى قائمة", Icon.AddPl, onAdd)).forEach { (l, ic, f) ->
+            Row(
+                Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp)).background(c.fill2)
+                    .press("$l ($count)", .96f, Hap.Light, enabled = count > 0, onClick = f),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Ic(ic, c.accent, 18.dp, stroke = 2.2f)
+                Spacer(Modifier.width(6.dp))
+                Txt(l, T.sub, c.accent)
+            }
+        }
+    }
+}
+
 @Composable
 fun LibListPage(kind: String) {
     val c = LocalColors.current
@@ -128,13 +152,24 @@ fun LibListPage(kind: String) {
     val pls by Store.playlists.collectAsState()
     val favs by Store.favs.collectAsState()
     val title = LIB_ROWS[kind]?.first ?: ""
-    Page(title, null, back = true) {
-        item("t", "lt") { Txt(title, T.largeTitle, modifier = Modifier.padding(horizontal = d.e, vertical = 4.dp)) }
+    var selecting by remember { mutableStateOf(false) }
+    val sel = remember { mutableStateListOf<Long>() }
+    val canSelect = kind == "so" || kind == "fa"
+
+    Page(title, null, back = true, topActions = if (canSelect) @Composable {
+        Box(
+            Modifier.heightIn(min = 44.dp).press(if (selecting) "إلغاء" else "تحديد", .94f) { selecting = !selecting; sel.clear() }.padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) { Txt(if (selecting) "إلغاء" else "تحديد", T.body, c.accent) }
+    } else null) {
+        item("t", "lt") {
+            Txt(if (selecting) (if (sel.isEmpty()) "اختر أغاني" else "${sel.size} محددة") else title, T.largeTitle, modifier = Modifier.padding(horizontal = d.e, vertical = 4.dp))
+        }
         when (kind) {
             "pl" -> {
                 item("new", "newpl") {
                     Row(
-                        Modifier.fillMaxWidth().height(64.dp).press("قائمة تشغيل جديدة", .98f) { Ui.sheet = com.musiqa.app.ui.SheetReq.AddTo(emptyList()) }.padding(horizontal = d.e),
+                        Modifier.fillMaxWidth().height(64.dp).press("قائمة تشغيل جديدة", .98f) { Ui.sheet = SheetReq.AddTo(emptyList()) }.padding(horizontal = d.e),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(48.dp).background(c.fill2, R6), contentAlignment = Alignment.Center) { Ic(Icon.Plus, c.accent, 24.dp) }
@@ -157,7 +192,10 @@ fun LibListPage(kind: String) {
                             Txt(l.title, T.body)
                             Txt(songsCount(l.songs.size), T.footnote, c.text2)
                         }
-                        if (userPl != null) MoreBtn(Item.Pl(userPl), c.text) else Spacer(Modifier.width(d.e))
+                        if (userPl != null) {
+                            Box(Modifier.size(44.dp).press("إضافة أغانٍ إلى ${l.title}", .9f) { Ui.push(Route.PickSongs(userPl.id)) }, contentAlignment = Alignment.Center) { Ic(Icon.Plus, c.accent, 20.dp) }
+                            MoreBtn(Item.Pl(userPl), c.text)
+                        } else Spacer(Modifier.width(d.e))
                     }
                 }
             }
@@ -168,7 +206,7 @@ fun LibListPage(kind: String) {
                         Modifier.fillMaxWidth().height(64.dp).ctxTarget(Item.Ar(a), a.name, row = true) { Ui.push(Route.ArtistR(a.name)) }.padding(horizontal = d.e),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ArtImage(a.albums.firstOrNull()?.art() ?: ArtRef.Gen(a.name.hashCode()), Modifier.size(48.dp), androidx.compose.foundation.shape.CircleShape, 48.dp, Icon.Mic)
+                        ArtImage(a.albums.firstOrNull()?.art() ?: ArtRef.Gen(a.name.hashCode()), Modifier.size(48.dp), CircleShape, 48.dp, Icon.Mic)
                         Spacer(Modifier.width(12.dp))
                         Txt(a.name, T.body, modifier = Modifier.weight(1f))
                         Ic(Icon.Chev, c.text3, 18.dp, stroke = 2.4f)
@@ -186,6 +224,29 @@ fun LibListPage(kind: String) {
                     item("e", "empty") {
                         if (kind == "fa") EmptyState(Icon.Star, "لا مفضلات بعد", "اضغط مطولًا على أي أغنية واختر «إضافة إلى المفضلة».")
                         else EmptyState(Icon.Note, "لا أغاني", "أضف ملفات صوتية إلى جهازك.")
+                    }
+                } else if (selecting) {
+                    fun picked() = songs.filter { it.id in sel }.map { Track.of(it) }
+                    item("bar", "bar") {
+                        SelectionBar(
+                            sel.size,
+                            onPlay = { Player.playList(picked(), 0, title); selecting = false; sel.clear() },
+                            onNext = { Player.playNext(picked()); Ui.toast(Icon.PNext, "ستُشغّل بعد الحالية"); selecting = false; sel.clear() },
+                            onAdd = { Ui.sheet = SheetReq.AddTo(sel.toList()); selecting = false; sel.clear() },
+                        )
+                    }
+                    item("all", "all") {
+                        val allOn = sel.size == songs.size
+                        Row(Modifier.fillMaxWidth().height(48.dp).press(if (allOn) "إلغاء تحديد الكل" else "تحديد الكل", 1f, Hap.Light) {
+                            if (allOn) sel.clear() else { sel.clear(); sel.addAll(songs.map { it.id }) }
+                        }.padding(horizontal = d.e), verticalAlignment = Alignment.CenterVertically) {
+                            CheckDot(allOn)
+                            Spacer(Modifier.width(12.dp))
+                            Txt(if (allOn) "إلغاء تحديد الكل" else "تحديد الكل (${songs.size})", T.body, c.accent)
+                        }
+                    }
+                    items(songs, key = { it.id }, contentType = { "sel" }) { s ->
+                        SelectSongRow(s, s.id in sel) { if (s.id in sel) sel.remove(s.id) else sel.add(s.id) }
                     }
                 } else {
                     item("act", "act") { PlayShuffleRow(Modifier.padding(horizontal = d.e, vertical = 8.dp), { Player.playList(songs.map { Track.of(it) }, 0, title, shuffle = false) }) { Player.playList(songs.map { Track.of(it) }, 0, title, shuffle = true) } }

@@ -11,6 +11,7 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.musiqa.app.data.ArtRef
@@ -36,6 +37,7 @@ data class PState(
     val playing: Boolean = false,
     val buffering: Boolean = false,
     val durationMs: Long = 0,
+    val speed: Float = 1f,
 )
 
 /** قائمة الانتظار بأقسامها الثلاثة: «التالي» من المستخدم، ثم بقية السياق، ثم التشغيل التلقائي. */
@@ -52,10 +54,6 @@ data class QState(
 
 enum class Section { History, Next, Ctx, Auto }
 
-/**
- * المتحكم الوحيد في التشغيل. يدير قائمة الانتظار بنفسه، ويعطي ExoPlayer عنصرًا واحدًا في كل مرة،
- * ويعرض للنظام أوامر التالي والسابق عبر ForwardingPlayer.
- */
 @OptIn(UnstableApi::class)
 object Player {
     private lateinit var appCtx: Context
@@ -72,6 +70,9 @@ object Player {
     val errors: SharedFlow<String> = _errors
 
     private var ctxOriginal: List<Track> = emptyList()
+
+    /** يُستدعى بعد تحميل كل عنصر (تستخدمه الحلقات لاستئناف الموضع المحفوظ). */
+    var onLoaded: ((Track) -> Unit)? = null
 
     fun init(ctx: Context) {
         if (exo != null) return
@@ -90,6 +91,7 @@ object Player {
                 sync()
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = sync()
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = sync()
             override fun onPlayerError(error: PlaybackException) {
                 _errors.tryEmit(if (_state.value.current?.isLive == true) "تعذّر تشغيل المحطة" else "تعذّر تشغيل الملف")
                 sync()
@@ -126,15 +128,29 @@ object Player {
             playing = p.isPlaying || (p.playWhenReady && p.playbackState == M3.STATE_BUFFERING),
             buffering = p.playbackState == M3.STATE_BUFFERING,
             durationMs = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: (_state.value.current?.durationMs ?: 0),
+            speed = p.playbackParameters.speed,
         )
     }
 
-    // ---------- القراءة ----------
     fun positionMs(): Long = exo?.currentPosition ?: 0
     fun bufferedMs(): Long = exo?.bufferedPosition ?: 0
 
+    // ---------- سرعة التشغيل والتخطي (للبودكاست) ----------
+    fun setSpeed(f: Float) {
+        exo?.setPlaybackSpeed(f.coerceIn(.5f, 3f))
+        sync()
+    }
+
+    fun skipBy(ms: Long) {
+        val p = exo ?: return
+        if (_state.value.current?.isLive == true) return
+        val d = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: Long.MAX_VALUE
+        p.seekTo((p.currentPosition + ms).coerceIn(0L, d))
+    }
+
+    fun pause() { exo?.pause() }
+
     // ---------- الأوامر ----------
-    /** يشغّل قائمة بدءًا من عنصر محدد، ويجعل الباقي «سياقًا». */
     fun playList(list: List<Track>, index: Int = 0, ctxName: String = "", shuffle: Boolean? = null) {
         if (list.isEmpty()) return
         val q = _queue.value
@@ -252,7 +268,6 @@ object Player {
         }
     }
 
-    /** ينتقل مباشرة إلى عنصر داخل قائمة الانتظار، وما قبله يُنقل إلى السجل. */
     fun jumpTo(sec: Section, uid: Long) {
         val q = _queue.value
         val cur = _state.value.current
@@ -304,6 +319,8 @@ object Player {
             .build()
         val item = MediaItem.Builder().setMediaId(t.key).setUri(t.mediaUri).setMediaMetadata(md).build()
         _state.value = _state.value.copy(current = t, durationMs = t.durationMs)
+        // الموسيقى والراديو بسرعة طبيعية دائمًا؛ الحلقات تحتفظ بالسرعة المختارة
+        if (!t.key.startsWith("ep:")) p.setPlaybackSpeed(1f)
         p.setMediaItem(item)
         p.prepare()
         p.playWhenReady = play
@@ -313,6 +330,7 @@ object Player {
             Store.noteRecent("st:${st.uuid}")
             scope.launch { RadioRepo.click(st.uuid) }
         }
+        onLoaded?.invoke(t)
         sync()
     }
 
@@ -320,7 +338,6 @@ object Player {
         main.post { next(auto = true) }
     }
 
-    /** اقتراحات التشغيل التلقائي: من نفس الفنان أو النوع في مكتبة الجهاز. */
     private fun refillAuto() {
         val q = _queue.value
         val cur = _state.value.current ?: return

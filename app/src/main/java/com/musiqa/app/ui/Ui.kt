@@ -5,7 +5,6 @@ import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,7 +15,6 @@ import com.musiqa.app.data.Artist
 import com.musiqa.app.data.MediaRepo
 import com.musiqa.app.data.Song
 import com.musiqa.app.data.Station
-import com.musiqa.app.data.Store
 import com.musiqa.app.data.Track
 import com.musiqa.app.data.UserPlaylist
 import com.musiqa.app.player.Player
@@ -28,6 +26,7 @@ enum class Tab(val title: String, val icon: Icon, val iconF: Icon) {
     Home("الرئيسية", Icon.Home, Icon.HomeF),
     New("جديد", Icon.Grid, Icon.GridF),
     Radio("الراديو", Icon.Radio, Icon.RadioF),
+    Podcast("بودكاست", Icon.Mic, Icon.Mic),
     Library("المكتبة", Icon.Lib, Icon.LibF),
     Search("بحث", Icon.Search, Icon.Search),
 }
@@ -36,16 +35,21 @@ enum class Tab(val title: String, val icon: Icon, val iconF: Icon) {
 sealed interface Route {
     data class AlbumR(val id: Long) : Route
     data class ArtistR(val name: String) : Route
-    /** قائمة: قائمة مستخدم (p…) أو قائمة ذكية (mix:…، fav، top، recent). */
     data class PlaylistR(val id: String) : Route
-    /** «عرض الكل» لأي قسم. */
     data class SeeAll(val key: String, val title: String) : Route
     data class Stations(val title: String, val tag: String) : Route
     data class LibList(val kind: String) : Route
     data object SettingsR : Route
+    /** اختيار متعدد لأغانٍ تُضاف إلى قائمة تشغيل. */
+    data class PickSongs(val playlistId: String) : Route
+    /** صفحة برنامج بودكاست. */
+    data class ShowR(val id: String, val title: String, val author: String, val art: String, val feed: String) : Route
+    /** فئة بودكاست أو نتائج بحث. */
+    data class PodList(val title: String, val term: String, val country: String) : Route
+    /** إذاعات القرآن الكريم. */
+    data object QuranR : Route
 }
 
-/** عنصر القائمة السياقية. */
 sealed interface Item {
     data class S(val song: Song) : Item
     data class Al(val album: Album) : Item
@@ -64,7 +68,6 @@ sealed interface SheetReq {
 
 enum class NpMode { Cover, Lyrics, Queue }
 
-/** حالة الواجهة العامة: التنقل والطبقات العابرة وشاشة التشغيل. */
 object Ui {
     var tab by mutableStateOf(Tab.Home)
     val stacks = mutableStateMapOf<Tab, List<Route>>().apply { Tab.entries.forEach { put(it, emptyList()) } }
@@ -79,7 +82,6 @@ object Ui {
     var npMode by mutableStateOf(NpMode.Cover)
     var miniArt by mutableStateOf(Rect.Zero)
     var miniBar by mutableStateOf(Rect.Zero)
-    /** تقدم فتح شاشة التشغيل 0..1 (يُقرأ في مرحلة الرسم لتصغير الخلفية). */
     var npP by mutableFloatStateOf(0f)
 
     var menu by mutableStateOf<CtxMenu?>(null)
@@ -131,7 +133,6 @@ object Ui {
         query = ""
     }
 
-    /** زر الرجوع: يغلق الطبقة العليا أولًا بالترتيب. */
     fun back(): Boolean {
         when {
             alert != null -> alert = null
@@ -153,7 +154,6 @@ object Ui {
         alert = AlertReq(title, body, confirm, onConfirm)
     }
 
-    // ---------- أوامر مشتركة ----------
     fun songsOf(item: Item): List<Song> = when (item) {
         is Item.S -> listOf(item.song)
         is Item.Al -> item.album.songs
@@ -191,6 +191,11 @@ object Ui {
                 i.putExtra(Intent.EXTRA_TEXT, item.pl.name + "\n" + songsOf(item).joinToString("\n") { "${it.title} — ${it.artist}" })
             }
         }
+        runCatching { ctx.startActivity(Intent.createChooser(i, "مشاركة").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    fun shareText(ctx: Context, text: String) {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         runCatching { ctx.startActivity(Intent.createChooser(i, "مشاركة").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 

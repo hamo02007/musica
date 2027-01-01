@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -30,7 +31,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,13 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -90,14 +89,12 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val TABS = listOf(Tab.Home, Tab.New, Tab.Radio, Tab.Library)
+private val TABS = listOf(Tab.Home, Tab.New, Tab.Radio, Tab.Podcast, Tab.Library)
 
 /**
- * الكروم العائم (Z3): شريط تبويب 62 بأربعة تبويبات + زر بحث 62، والمشغل المصغّر فوقهما.
- * - التمرير يصغّره إلى دائرة التبويب النشط 48 وينزل المشغل بجانبها.
- * - السحب على الشريط يُظهر عدسة تكبّر الأيقونات، والسحب نحو زر البحث يدمجهما بجسر سائل.
- * - زر البحث يتحول إلى حقل زجاجي 48 مع زر إغلاق.
- * الإحداثيات هنا مطلقة (يسار→يمين) مع ترتيب RTL يدوي.
+ * الكروم العائم: شريط تبويب بخمسة تبويبات + زر بحث 62، والمشغل المصغّر فوقهما.
+ * التصغير عند التمرير، وعدسة السحب، والجسر السائل نحو زر البحث، وتحوّل الزر إلى حقل.
+ * الإحداثيات مطلقة (يسار→يمين) مع ترتيب RTL يدوي.
  */
 @Composable
 fun Chrome() {
@@ -109,45 +106,43 @@ fun Chrome() {
     val scope = rememberCoroutineScope()
     val ps by Player.state.collectAsState()
     val hasMini = ps.current != null
+    val n = TABS.size
 
     val minP by animateFloatAsState(if (Ui.chromeMin && !Ui.searchActive) 1f else 0f, if (fx.reduceMotion) tween(180) else Motion.chrome(), label = "min")
     val srchP by animateFloatAsState(if (Ui.searchActive) 1f else 0f, if (fx.reduceMotion) tween(180) else Motion.chrome(), label = "srch")
     val tabIdx = TABS.indexOf(Ui.tab)
     val selPos by animateFloatAsState(tabIdx.coerceAtLeast(0).toFloat(), if (fx.reduceMotion) tween(150) else Motion.soft(), label = "sel")
 
-    // العدسة
     var lensOn by remember { mutableStateOf(false) }
     val lensX = remember { Animatable(0f) }
     val lensA by animateFloatAsState(if (lensOn) 1f else 0f, tween(if (lensOn) 140 else 220), label = "lensA")
     var overshoot by remember { mutableFloatStateOf(0f) }
-    var hoverTab by remember { mutableIntStateOf(-1) }
-
     val highLive = fx.perf == PerfMode.High
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val W = maxWidth
             val H = maxHeight
-            val capW: Dp = if (d.tablet) 384.dp else 286.dp
             val orb = 62.dp
             val gap = 10.dp
+            val capW: Dp = if (d.tablet) 440.dp else (W - 32.dp - orb - gap).coerceIn(286.dp, 340.dp)
             val groupW = capW + gap + orb
             val groupL = (W - groupW) / 2
-            val capL = groupL + orb + gap            // RTL: الشريط يمينًا
-            val orbL = groupL                        // وزر البحث يسارًا
+            val capL = groupL + orb + gap
+            val orbL = groupL
             val y0 = H - d.safeBottom - 10.dp
             val barTop = y0 - 62.dp
-            val tabW = (capW - 8.dp) / 4
+            val tabW = (capW - 8.dp) / n
             val mini0L = if (d.tablet) groupL else 16.dp
             val mini0R = if (d.tablet) groupL + groupW else W - 16.dp
 
-            // ---------- الجسر السائل بين الشريط وزر البحث ----------
+            // ---------- الجسر السائل ----------
             val mergeK = ((overshoot / with(density) { 44.dp.toPx() }).coerceIn(0f, 1f) * lensA)
                 .coerceAtLeast(if (fx.reduceMotion) 0f else sin(PI.toFloat() * srchP) * .9f * (1f - minP))
             if (mergeK > .02f && minP < .5f) {
                 Canvas(Modifier.fillMaxSize()) {
-                    val ex = capL.toPx()                  // حافة الشريط اليسرى
-                    val ox = (orbL + orb).toPx()          // حافة زر البحث اليمنى
+                    val ex = capL.toPx()
+                    val ox = (orbL + orb).toPx()
                     val cy = (barTop + 31.dp).toPx()
                     val hh = 31.dp.toPx() * (.82f + .1f * mergeK)
                     val neck = lerp(3f, 22f, mergeK).dp.toPx()
@@ -168,19 +163,15 @@ fun Chrome() {
             // ---------- المشغل المصغّر ----------
             if (hasMini) {
                 val t = ps.current!!
-                val visA = (1f - srchP)
-                val l = lerp(mini0L.value, 74f, minP).dp
-                val r = lerp(mini0R.value, (W - 16.dp).value, minP).dp
                 val h = lerp(54f, 48f, minP).dp
                 val top = lerp((barTop - 8.dp - 54.dp).value, (y0 - 48.dp).value, minP).dp
-                // RTL: عند التصغير تكون الدائرة يمينًا والمشغل يسارها
-                val left = if (minP > 0f) lerp(mini0L.value, 16f, minP).dp else l
-                val right = if (minP > 0f) lerp(mini0R.value, (W - 74.dp).value, minP).dp else r
+                val left = lerp(mini0L.value, 16f, minP).dp
+                val right = lerp(mini0R.value, (W - 74.dp).value, minP).dp
                 Box(
                     Modifier
                         .absoluteOffset(left, top)
                         .size(right - left, h)
-                        .graphicsLayer { alpha = visA; scaleX = lerp(1f, .7f, srchP); scaleY = lerp(1f, .7f, srchP) }
+                        .graphicsLayer { alpha = 1f - srchP; scaleX = lerp(1f, .7f, srchP); scaleY = lerp(1f, .7f, srchP) }
                         .onGloballyPositioned { Ui.miniBar = it.boundsInRoot() }
                         .glass(RoundedCornerShape(h / 2), c.miniFill, live = true)
                         .pointerInput(Unit) {
@@ -223,12 +214,12 @@ fun Chrome() {
                             alpha = capA
                             val k = lerp(1f, .3f, maxOf(minP, srchP * .8f)) * (1f + .02f * lensA)
                             scaleX = k; scaleY = k
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, .5f)
+                            transformOrigin = TransformOrigin(1f, .5f)
                         }
                         .glass(RoundedCornerShape(31.dp), c.tabFill, live = true)
-                        .pointerInput(Unit) {
+                        .pointerInput(n) {
                             val tabPx = tabW.toPx()
-                            fun idxAt(x: Float): Int = (3 - ((x - 4.dp.toPx()) / tabPx).toInt()).coerceIn(0, 3)
+                            fun idxAt(x: Float): Int = ((n - 1) - ((x - 4.dp.toPx()) / tabPx).toInt()).coerceIn(0, n - 1)
                             awaitEachGesture {
                                 val down = awaitFirstDown()
                                 var dragged = false
@@ -246,14 +237,13 @@ fun Chrome() {
                                         ch.consume()
                                         val x = ch.position.x
                                         scope.launch { lensX.animateTo(x.coerceIn(tabPx / 2, size.width - tabPx / 2), Motion.soft()) }
-                                        overshoot = (-x).coerceAtLeast(0f)          // يسار الشريط = نحو زر البحث
+                                        overshoot = (-x).coerceAtLeast(0f)
                                         val i = idxAt(x)
-                                        if (i != lastIdx) { lastIdx = i; hoverTab = i; Haptics.fire(ctx, Hap.Select) }
+                                        if (i != lastIdx) { lastIdx = i; Haptics.fire(ctx, Hap.Select) }
                                     }
                                     if (!ch.pressed) {
                                         if (dragged) {
                                             lensOn = false
-                                            hoverTab = -1
                                             if (overshoot > 44.dp.toPx()) Ui.enterSearch(ctx)
                                             else Ui.selectTab(TABS[idxAt(ch.position.x)], ctx)
                                             overshoot = 0f
@@ -262,21 +252,18 @@ fun Chrome() {
                                         }
                                         break
                                     }
-                                    if (ch.positionChange() != Offset.Zero && !dragged) continue
                                 }
                             }
                         },
                 ) {
-                    // حبة التحديد 54 (27 = 31 − 4)
                     if (tabIdx >= 0) {
                         Box(
-                            Modifier.absoluteOffset { IntOffset((4.dp.toPx() + (3 - selPos) * tabW.toPx()).roundToInt(), 4.dp.roundToPx()) }
+                            Modifier.absoluteOffset { IntOffset((4.dp.toPx() + ((n - 1) - selPos) * tabW.toPx()).roundToInt(), 4.dp.roundToPx()) }
                                 .size(tabW, 54.dp)
                                 .graphicsLayer { alpha = 1f - lensA * .6f }
                                 .clip(RoundedCornerShape(27.dp)).background(c.pillSel),
                         )
                     }
-                    // العدسة: حبة زجاجية أكبر تتبع الإصبع
                     if (lensA > .01f) {
                         Box(
                             Modifier.absoluteOffset { IntOffset((lensX.value - tabW.toPx() * .58f).roundToInt(), (-3).dp.roundToPx()) }
@@ -286,7 +273,7 @@ fun Chrome() {
                         )
                     }
                     TABS.forEachIndexed { i, tab ->
-                        val x = 4.dp + tabW * (3 - i)
+                        val x = 4.dp + tabW * ((n - 1) - i)
                         val on = i == tabIdx
                         Column(
                             Modifier.absoluteOffset(x, 4.dp).size(tabW, 54.dp)
@@ -301,10 +288,10 @@ fun Chrome() {
                                     scaleX = k; scaleY = k
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                            verticalArrangement = Arrangement.Center,
                         ) {
                             val tint = if (on) c.accent else c.text
-                            Ic(if (on) tab.iconF else tab.icon, tint, 24.dp)
+                            Ic(if (on) tab.iconF else tab.icon, tint, 24.dp, stroke = if (on) 2.3f else 1.9f)
                             Txt(tab.title, if (on) T.tab.copy(fontWeight = FontWeight.SemiBold) else T.tab, tint, align = TextAlign.Center)
                         }
                     }
@@ -331,7 +318,7 @@ fun Chrome() {
                 ) { Ic(Icon.Search, if (Ui.tab == Tab.Search) c.accent else c.text, 24.dp, stroke = 2.1f) }
             }
 
-            // ---------- دائرة التبويب (في التصغير والبحث) ----------
+            // ---------- دائرة التبويب ----------
             val circA = maxOf(minP, srchP)
             if (circA > .01f) {
                 Box(
@@ -363,7 +350,7 @@ fun Chrome() {
                         .graphicsLayer {
                             alpha = srchP
                             scaleX = lerp(.6f, 1f, srchP); scaleY = lerp(.6f, 1f, srchP)
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f)
+                            transformOrigin = TransformOrigin(0f, .5f)
                         }
                         .glass(RoundedCornerShape(24.dp), c.tabFill, live = true),
                 ) {

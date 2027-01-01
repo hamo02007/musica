@@ -39,10 +39,15 @@ import com.musiqa.app.ui.screens.LibListPage
 import com.musiqa.app.ui.screens.LibraryScreen
 import com.musiqa.app.ui.screens.NewScreen
 import com.musiqa.app.ui.screens.PlaylistPage
+import com.musiqa.app.ui.screens.PodListPage
+import com.musiqa.app.ui.screens.PodcastScreen
+import com.musiqa.app.ui.screens.QuranPage
 import com.musiqa.app.ui.screens.RadioScreen
 import com.musiqa.app.ui.screens.SearchScreen
 import com.musiqa.app.ui.screens.SeeAllPage
 import com.musiqa.app.ui.screens.SettingsPage
+import com.musiqa.app.ui.screens.ShowPage
+import com.musiqa.app.ui.screens.SongPickerPage
 import com.musiqa.app.ui.screens.StationsPage
 import com.musiqa.app.ui.theme.LocalColors
 import com.musiqa.app.ui.theme.LocalFx
@@ -82,7 +87,6 @@ fun Shell() {
                     if (fx.reduceMotion || dir == 0 || initialState.tab != targetState.tab) {
                         ContentTransform(fadeIn(tween(190)), fadeOut(tween(150)))
                     } else if (dir > 0) {
-                        // RTL: الصفحة الجديدة تدخل من اليسار
                         slideInHorizontally(Motion.push()) { -it } togetherWith slideOutHorizontally(Motion.push()) { it / 3 } + fadeOut(tween(300))
                     } else {
                         slideInHorizontally(Motion.push()) { it / 3 } + fadeIn(tween(200)) togetherWith slideOutHorizontally(Motion.push()) { -it }
@@ -97,6 +101,7 @@ fun Shell() {
                             Tab.Home -> HomeScreen()
                             Tab.New -> NewScreen()
                             Tab.Radio -> RadioScreen()
+                            Tab.Podcast -> PodcastScreen()
                             Tab.Library -> LibraryScreen()
                             Tab.Search -> SearchScreen()
                         }
@@ -107,11 +112,14 @@ fun Shell() {
                         is Route.Stations -> StationsPage(r.title, r.tag)
                         is Route.LibList -> LibListPage(r.kind)
                         Route.SettingsR -> SettingsPage()
+                        is Route.PickSongs -> SongPickerPage(r.playlistId)
+                        is Route.ShowR -> ShowPage(r)
+                        is Route.PodList -> PodListPage(r.title, r.term, r.country)
+                        Route.QuranR -> QuranPage()
                     }
                 }
             }
         }
-        // تعتيم الخلفية أثناء فتح شاشة التشغيل
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = Ui.npP * .5f }.background(Color.Black))
         CompositionLocalProvider(LocalBackdrop provides backdrop) { Chrome() }
         NowPlayingLayer()

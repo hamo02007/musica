@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,7 +108,11 @@ fun MarqueeTxt(text: String, style: TextStyle, color: Color, modifier: Modifier 
 }
 
 // ---------------- الضغط (بلا تأثير تموّج) ----------------
-/** ضغط بتصغير خفيف 0.96 ونابض عند الإفلات، مع تسمية للإتاحة. */
+/**
+ * ضغط بتصغير خفيف ونابض عند الإفلات، مع تسمية للإتاحة.
+ * يُستخدم rememberUpdatedState حتى ينفّذ الضغط دائمًا أحدث إجراء
+ * (كان الإجراء القديم يبقى محفوظًا، فتتعطل المفاتيح في الإعدادات بعد أول ضغطة).
+ */
 fun Modifier.press(
     label: String? = null,
     scaleTo: Float = .96f,
@@ -116,6 +121,9 @@ fun Modifier.press(
     onClick: () -> Unit,
 ): Modifier = this.composed {
     val ctx = LocalContext.current
+    val action by rememberUpdatedState(onClick)
+    val isEnabled by rememberUpdatedState(enabled)
+    val hap by rememberUpdatedState(haptic)
     var pressed by remember { mutableStateOf(false) }
     val s by animateFloatAsState(if (pressed) scaleTo else 1f, Motion.bouncy(), label = "press")
     Modifier
@@ -123,19 +131,22 @@ fun Modifier.press(
         .semantics {
             role = Role.Button
             if (label != null) contentDescription = label
-            this.onClick(label) { if (enabled) onClick(); true }
+            this.onClick(label) { if (isEnabled) action(); true }
         }
-        .pointerInput(enabled) {
-            if (!enabled) return@pointerInput
+        .pointerInput(Unit) {
             detectTapGestures(
                 onPress = {
-                    pressed = true
-                    tryAwaitRelease()
-                    pressed = false
+                    if (isEnabled) {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    }
                 },
                 onTap = {
-                    haptic?.let { Haptics.fire(ctx, it) }
-                    onClick()
+                    if (isEnabled) {
+                        hap?.let { Haptics.fire(ctx, it) }
+                        action()
+                    }
                 },
             )
         }
@@ -201,7 +212,6 @@ fun ArtImage(ref: ArtRef, modifier: Modifier, shape: Shape, sizeHint: Dp, fallba
 }
 
 // ---------------- معادل الصوت ----------------
-/** ثلاثة أعمدة تتحرك بـ scaleY فقط، وتتوقف عند الإيقاف أو تقليل الحركة. */
 @Composable
 fun EqBars(playing: Boolean, color: Color, modifier: Modifier = Modifier, h: Dp = 12.dp) {
     val rm = LocalFx.current.reduceMotion
@@ -246,7 +256,6 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, sub: String? = n
     }
 }
 
-/** زر دائري 44 بأيقونة ولون خلفية اختياري. */
 @Composable
 fun RoundBtn(icon: Icon, label: String, tint: Color, bg: Color = Color.Transparent, size: Dp = 44.dp, iconSize: Dp = 22.dp, modifier: Modifier = Modifier, haptic: Hap? = Hap.Light, onClick: () -> Unit) {
     Box(
@@ -255,7 +264,6 @@ fun RoundBtn(icon: Icon, label: String, tint: Color, bg: Color = Color.Transpare
     ) { Ic(icon, tint, iconSize) }
 }
 
-/** حالة فارغة: أيقونة وعنوان وشرح وزر اختياري. */
 @Composable
 fun EmptyState(icon: Icon, title: String, body: String, action: String? = null, modifier: Modifier = Modifier, onAction: (() -> Unit)? = null) {
     val c = LocalColors.current
@@ -276,7 +284,6 @@ fun EmptyState(icon: Icon, title: String, body: String, action: String? = null, 
     }
 }
 
-/** عنصر نائب أثناء التحميل (Skeleton) يظهر بعد 200ms. */
 @Composable
 fun Skeleton(modifier: Modifier, shape: Shape = RoundedCornerShape(10.dp)) {
     val c = LocalColors.current

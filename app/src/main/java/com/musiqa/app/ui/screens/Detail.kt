@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,7 +32,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.musiqa.app.data.Art
 import com.musiqa.app.data.ArtColors
@@ -67,7 +70,6 @@ import com.musiqa.app.ui.theme.LocalColors
 import com.musiqa.app.ui.theme.LocalDims
 import com.musiqa.app.ui.theme.T
 
-/** زرا التشغيل والعشوائي 48 (تعبئة ثانوية ولون الإجراء). */
 @Composable
 fun PlayShuffleRow(modifier: Modifier = Modifier, onPlay: () -> Unit, onShuffle: () -> Unit) {
     val c = LocalColors.current
@@ -116,7 +118,7 @@ fun AlbumPage(id: Long) {
         item("meta", "meta") {
             Column(Modifier.fillMaxWidth().padding(horizontal = d.e, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Txt(a.title, T.title2, align = TextAlign.Center, maxLines = 2)
-                Txt(a.artist, T.title2.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), c.accent, Modifier.press(a.artist, .97f) { Ui.push(Route.ArtistR(a.artist)) }, align = TextAlign.Center)
+                Txt(a.artist, T.title2.copy(fontWeight = FontWeight.Normal), c.accent, Modifier.press(a.artist, .97f) { Ui.push(Route.ArtistR(a.artist)) }, align = TextAlign.Center)
                 Spacer(Modifier.height(4.dp))
                 Txt(listOfNotNull(a.genre, a.year.takeIf { it > 0 }?.toString()).joinToString(" · "), T.caption1, c.text2)
                 Spacer(Modifier.height(16.dp))
@@ -145,7 +147,6 @@ private fun rememberArtColors(ref: ArtRef): ArtColors {
     return col
 }
 
-/** ألوان داكنة موحدة للسطح الملون في الصفحات الممتدة. */
 @Composable
 private fun TintedSurface(anchor: Color, content: @Composable () -> Unit) {
     val base = LocalColors.current
@@ -159,9 +160,8 @@ private fun TintedSurface(anchor: Color, content: @Composable () -> Unit) {
     )
 }
 
-/** رأس ممتد بعرض الشاشة 437 ثم تدرج إلى لون المرساة. */
 @Composable
-private fun ExtendedHero(art: ArtRef, heroH: androidx.compose.ui.unit.Dp, anchor: Color, pull: () -> Float, icon: Icon, overlay: @Composable () -> Unit) {
+private fun ExtendedHero(art: ArtRef, heroH: Dp, anchor: Color, pull: () -> Float, icon: Icon, overlay: @Composable () -> Unit) {
     val density = LocalDensity.current
     val hPx = with(density) { heroH.toPx() }
     Box(Modifier.fillMaxWidth().height(heroH)) {
@@ -178,14 +178,29 @@ private fun ExtendedHero(art: ArtRef, heroH: androidx.compose.ui.unit.Dp, anchor
     }
 }
 
+/** زر نصي دائري الحواف على السطح الملوّن. */
+@Composable
+private fun PillBtn(icon: Icon, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = .16f))
+            .press(label, .95f, Hap.Light, onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        Ic(icon, Color.White, 18.dp, stroke = 2.2f)
+        Spacer(Modifier.width(6.dp))
+        Txt(label, T.sub, Color.White)
+    }
+}
+
 // ---------------- القائمة التحريرية الممتدة ----------------
 @Composable
 fun PlaylistPage(id: String) {
     val d = LocalDims.current
     val lib by MediaRepo.lib.collectAsState()
-    @Suppress("UNUSED_VARIABLE") val pls by Store.playlists.collectAsState()
-    @Suppress("UNUSED_VARIABLE") val favs by Store.favs.collectAsState()
+    val pls by Store.playlists.collectAsState()
+    val favs by Store.favs.collectAsState()
     val l = remember(id, lib, pls, favs) { resolveList(id, lib) }
+    var editing by remember { mutableStateOf(false) }
     if (l == null) {
         Page("", null, back = true) { item("e") { EmptyState(Icon.PList, "القائمة غير متاحة", "ربما حُذفت هذه القائمة.") } }
         return
@@ -208,19 +223,37 @@ fun PlaylistPage(id: String) {
                     Txt(l.desc, T.footnote, Color.White.copy(alpha = .78f), maxLines = 3)
                     Spacer(Modifier.height(14.dp))
                     if (l.songs.isNotEmpty()) PlayShuffleRow(Modifier, { playAll(l.songs, 0, l.title, false) }) { playAll(l.songs, 0, l.title, true) }
+                    if (userPl != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PillBtn(Icon.Plus, "إضافة أغانٍ", Modifier.weight(1f)) { Ui.push(Route.PickSongs(userPl.id)) }
+                            if (l.songs.isNotEmpty()) PillBtn(if (editing) Icon.Check else Icon.Edit, if (editing) "تم" else "تعديل", Modifier.weight(1f)) { editing = !editing }
+                        }
+                    }
                 }
             }
         }
         if (l.songs.isEmpty()) {
             item("empty", "empty") {
                 TintedSurface(colors.anchor) {
-                    Box(Modifier.background(colors.anchor)) { EmptyState(Icon.Note, "القائمة فارغة", "اضغط مطولًا على أي أغنية واختر «إضافة إلى قائمة تشغيل…».") }
+                    Box(Modifier.background(colors.anchor)) {
+                        if (userPl != null) EmptyState(Icon.Note, "القائمة فارغة", "أضف أغانيك مرة واحدة بالتحديد المتعدد.", "إضافة أغانٍ") { Ui.push(Route.PickSongs(userPl.id)) }
+                        else EmptyState(Icon.Note, "القائمة فارغة", "ستظهر الأغاني هنا عندما تتوفر.")
+                    }
                 }
             }
         }
         items(l.songs, key = { it.id }, contentType = { "tsong" }) { s ->
             TintedSurface(colors.anchor) {
-                Box(Modifier.background(colors.anchor)) { SongRow(s, { playAll(l.songs, l.songs.indexOf(s), l.title) }) }
+                Row(Modifier.background(colors.anchor), verticalAlignment = Alignment.CenterVertically) {
+                    if (editing && userPl != null) {
+                        Box(
+                            Modifier.padding(start = 12.dp).size(44.dp).press("إزالة ${s.title}", .9f, Hap.Medium) { Store.removeFromPlaylist(userPl.id, s.id) },
+                            contentAlignment = Alignment.Center,
+                        ) { Box(Modifier.size(24.dp).clip(CircleShape).background(Color(0xFFFF453A)), contentAlignment = Alignment.Center) { Box(Modifier.size(10.dp, 2.dp).background(Color.White)) } }
+                    }
+                    Box(Modifier.weight(1f)) { SongRow(s, { if (!editing) playAll(l.songs, l.songs.indexOf(s), l.title) }, trailingMore = !editing) }
+                }
             }
         }
         item("foot", "tint") {
@@ -256,7 +289,7 @@ fun ArtistPage(name: String) {
                 Row(Modifier.padding(horizontal = d.e, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Txt(a.name, T.largeTitle, Color.White, Modifier.weight(1f), maxLines = 2)
                     Box(
-                        Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accent)
+                        Modifier.size(52.dp).clip(CircleShape).background(c.accent)
                             .press("تشغيل ${a.name}", .9f, Hap.Soft) { playAll(a.songs.shuffled(), 0, a.name) },
                         contentAlignment = Alignment.Center,
                     ) { Ic(Icon.Play, Color.White, 24.dp) }
