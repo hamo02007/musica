@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateValueAsState
@@ -14,6 +15,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +86,7 @@ import com.musiqa.app.data.Track
 import com.musiqa.app.data.fmtTime
 import com.musiqa.app.player.Player
 import com.musiqa.app.ui.Item
+import com.musiqa.app.ui.LocalLook
 import com.musiqa.app.ui.NpMode
 import com.musiqa.app.ui.Ui
 import com.musiqa.app.ui.components.ArtImage
@@ -101,6 +105,7 @@ import com.musiqa.app.ui.theme.NP
 import com.musiqa.app.ui.theme.T
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** قص حاوية شاشة التشغيل: من مستطيل المشغل المصغّر إلى الشاشة كاملة. */
@@ -127,12 +132,17 @@ private fun rememberArtColorsNp(t: Track?): ArtColors {
 fun NowPlayingLayer() {
     val ctx = LocalContext.current
     val ps by Player.state.collectAsState()
+    @Suppress("UNUSED_VARIABLE") val qs by Player.queue.collectAsState()
     val fx = LocalFx.current
     val d = LocalDims.current
+    val look = LocalLook.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val p = remember { Animatable(0f) }
     val dragY = remember { Animatable(0f) }
+    // سحب الغلاف أفقيًا بين العناصر (RTL: السحب يمين = التالي)
+    val swipe = remember { Animatable(0f) }
+    var frozen by remember { mutableStateOf<Pair<Track?, Track?>?>(null) }
     LaunchedEffect(Ui.npOpen) {
         if (Ui.npOpen) p.animateTo(1f, if (fx.reduceMotion) tween(190) else Motion.npOpen())
         else {
@@ -143,7 +153,8 @@ fun NowPlayingLayer() {
     }
     LaunchedEffect(Unit) { snapshotFlow { p.value }.collect { Ui.npP = it } }
     val visible by remember { derivedStateOf { p.value > 0f } }
-    val t = ps.current
+    // القيمة الحالية مباشرة من المشغل عشان بعد السحب ما يظهرش العنصر القديم ولو لإطار واحد
+    val t = Player.state.value.current ?: ps.current
     if (!visible || t == null) return
 
     val colors = rememberArtColorsNp(t)
@@ -152,6 +163,59 @@ fun NowPlayingLayer() {
     var target by remember { mutableStateOf(Rect.Zero) }
     val shown by animateValueAsState(target, Rect.VectorConverter, if (fx.reduceMotion) tween(180) else Motion.soft(), label = "artRect")
     val pauseK by animateFloatAsState(if (ps.playing || Ui.npMode != NpMode.Cover) 1f else .78f, if (fx.reduceMotion) tween(180) else Motion.bouncy(), label = "pause")
+
+    val prevT = frozen?.first ?: Player.peekPrev()
+    val nextT = frozen?.second ?: Player.peekNext()
+    val gapPx = with(density) { 28.dp.toPx() }
+    val span = (shown.width + gapPx).coerceAtLeast(1f)
+    val swipeDrag = if (!look.swipeTracks) Modifier else Modifier.pointerInput(span) {
+        val vt = VelocityTracker()
+        detectHorizontalDragGestures(
+            onDragStart = {
+                vt.resetTracking()
+                frozen = Player.peekPrev() to Player.peekNext()
+            },
+            onDragCancel = { scope.launch { swipe.animateTo(0f, Motion.bouncy()); frozen = null } },
+            onDragEnd = {
+                val f = frozen
+                val v = vt.calculateVelocity().x
+                val o = swipe.value
+                val fast = 700f * density.density
+                val toNext = f?.second != null && o > 0f && (o > span * .3f || v > fast)
+                val toPrev = f?.first != null && o < 0f && (-o > span * .3f || -v > fast)
+                scope.launch {
+                    when {
+                        toNext -> {
+                            swipe.animateTo(span, tween(if (fx.reduceMotion) 120 else 260, easing = FastOutSlowInEasing))
+                            Haptics.fire(ctx, Hap.Light)
+                            Player.next()
+                            frozen = null
+                            swipe.snapTo(0f)
+                        }
+                        toPrev -> {
+                            swipe.animateTo(-span, tween(if (fx.reduceMotion) 120 else 260, easing = FastOutSlowInEasing))
+                            Haptics.fire(ctx, Hap.Light)
+                            Player.previousTrack()
+                            frozen = null
+                            swipe.snapTo(0f)
+                        }
+                        else -> {
+                            swipe.animateTo(0f, Motion.bouncy())
+                            frozen = null
+                        }
+                    }
+                }
+            },
+        ) { ch, dx ->
+            ch.consume()
+            vt.addPosition(ch.uptimeMillis, ch.position)
+            val f = frozen
+            val o = swipe.value + dx
+            val has = if (o > 0f) f?.second != null else if (o < 0f) f?.first != null else true
+            val next = if (has) o.coerceIn(-span, span) else (swipe.value + dx * .25f).coerceIn(-span * .12f, span * .12f)
+            scope.launch { swipe.snapTo(next) }
+        }
+    }
 
     Box(
         Modifier.fillMaxSize()
@@ -191,35 +255,63 @@ fun NowPlayingLayer() {
                         vt.addPosition(ch.uptimeMillis, ch.position)
                         scope.launch { dragY.snapTo((dragY.value + dy).coerceAtLeast(0f)) }
                     }
-                }
-                if (d.tablet && d.landscape || d.width >= 700.dp) TabletLayout(t, colors, closeDrag, onTarget)
-                else PhoneLayout(t, colors, closeDrag, onTarget)
+                }.then(swipeDrag)
+                if (d.tablet && d.landscape || d.width >= 700.dp) TabletLayout(t, colors, closeDrag, onTarget) { swipe.value / span }
+                else PhoneLayout(t, colors, closeDrag, onTarget) { swipe.value / span }
             }
         }
-        // الغلاف المشترك: يتحول من صورة المشغل المصغّر إلى موضعه في الشاشة
+        // الغلاف المشترك: يتحول من صورة المشغل المصغّر إلى موضعه في الشاشة، ويتحرك مع السحب الأفقي
         if (shown != Rect.Zero) {
             val mini = Ui.miniArt
             with(density) {
-                Box(
-                    Modifier
-                        .offset { IntOffset(shown.left.roundToInt(), shown.top.roundToInt()) }
-                        .size(shown.width.toDp(), shown.height.toDp())
-                        .graphicsLayer {
-                            val pp = if (fx.reduceMotion || mini == Rect.Zero) 1f else p.value
-                            val sMini = if (shown.width > 0f) mini.width / shown.width else 1f
-                            val k = lerp(sMini, 1f, pp) * pauseK
-                            scaleX = k; scaleY = k
-                            translationX = lerp(mini.center.x - shown.center.x, 0f, pp)
-                            translationY = lerp(mini.center.y - shown.center.y - dragY.value, 0f, pp)
-                            transformOrigin = TransformOrigin.Center
-                            shadowElevation = (if (ps.playing) 28.dp.toPx() else 10.dp.toPx()) * pp
-                            val rad = if (shown.width < 80.dp.toPx()) 6.dp.toPx() else 12.dp.toPx()
-                            shape = RoundedCornerShape(lerp(8.dp.toPx() / k.coerceAtLeast(.05f), rad, pp))
-                            clip = true
+                // العنصر المجاور: التالي يدخل من الشمال، والسابق من اليمين
+                if (look.swipeTracks) {
+                    listOf(nextT to -1f, prevT to 1f).forEach { (nt, side) ->
+                        if (nt != null) key(nt.key, side) {
+                            Box(
+                                Modifier
+                                    .offset { IntOffset(shown.left.roundToInt(), shown.top.roundToInt()) }
+                                    .size(shown.width.toDp(), shown.height.toDp())
+                                    .graphicsLayer {
+                                        val o = swipe.value
+                                        val showIt = (side < 0f && o > 0f) || (side > 0f && o < 0f)
+                                        alpha = if (showIt) p.value else 0f
+                                        translationX = o + side * span
+                                        val k = .92f + .08f * (abs(o) / span).coerceIn(0f, 1f)
+                                        scaleX = k; scaleY = k
+                                        val rad = if (shown.width < 80.dp.toPx()) 6.dp.toPx() else 12.dp.toPx()
+                                        shape = RoundedCornerShape(rad)
+                                        clip = true
+                                    },
+                            ) {
+                                ArtImage(nt.art, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), 480.dp, if (nt.isLive) Icon.Radio else Icon.Note)
+                            }
                         }
-                        .then(if (Ui.npMode != NpMode.Cover && !d.tablet) Modifier.press("الغلاف", .96f) { Ui.npMode = NpMode.Cover } else Modifier),
-                ) {
-                    ArtImage(t.art, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), 720.dp, if (t.isLive) Icon.Radio else Icon.Note)
+                    }
+                }
+                key(t.key, t.uid) {
+                    Box(
+                        Modifier
+                            .offset { IntOffset(shown.left.roundToInt(), shown.top.roundToInt()) }
+                            .size(shown.width.toDp(), shown.height.toDp())
+                            .graphicsLayer {
+                                val pp = if (fx.reduceMotion || mini == Rect.Zero) 1f else p.value
+                                val sMini = if (shown.width > 0f) mini.width / shown.width else 1f
+                                val sw = swipe.value
+                                val k = lerp(sMini, 1f, pp) * pauseK * (1f - .08f * (abs(sw) / span).coerceIn(0f, 1f))
+                                scaleX = k; scaleY = k
+                                translationX = lerp(mini.center.x - shown.center.x, 0f, pp) + sw
+                                translationY = lerp(mini.center.y - shown.center.y - dragY.value, 0f, pp)
+                                transformOrigin = TransformOrigin.Center
+                                shadowElevation = (if (ps.playing) 28.dp.toPx() else 10.dp.toPx()) * pp
+                                val rad = if (shown.width < 80.dp.toPx()) 6.dp.toPx() else 12.dp.toPx()
+                                shape = RoundedCornerShape(lerp(8.dp.toPx() / k.coerceAtLeast(.05f), rad, pp))
+                                clip = true
+                            }
+                            .then(if (Ui.npMode != NpMode.Cover && !d.tablet) Modifier.press("الغلاف", .96f) { Ui.npMode = NpMode.Cover } else Modifier),
+                    ) {
+                        ArtImage(t.art, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), 720.dp, if (t.isLive) Icon.Radio else Icon.Note)
+                    }
                 }
             }
         }
@@ -237,7 +329,7 @@ private fun Grabber(modifier: Modifier) {
 }
 
 @Composable
-private fun PhoneLayout(t: Track, colors: ArtColors, closeDrag: Modifier, onTarget: (LayoutCoordinates) -> Unit) {
+private fun PhoneLayout(t: Track, colors: ArtColors, closeDrag: Modifier, onTarget: (LayoutCoordinates) -> Unit, swipeFrac: () -> Float) {
     val d = LocalDims.current
     val mode = Ui.npMode
     val lyr = rememberLyrics(t)
@@ -248,7 +340,7 @@ private fun PhoneLayout(t: Track, colors: ArtColors, closeDrag: Modifier, onTarg
                 val s = minOf(maxWidth, maxHeight - 16.dp, 342.dp * (d.width / 390.dp).coerceIn(.8f, 1.15f))
                 Box(Modifier.size(s).onGloballyPositioned(onTarget))
             }
-            MetaRow(t)
+            MetaRow(t, swipeFrac)
         } else {
             Row(Modifier.fillMaxWidth().height(64.dp).then(closeDrag), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).onGloballyPositioned(onTarget))
@@ -266,7 +358,7 @@ private fun PhoneLayout(t: Track, colors: ArtColors, closeDrag: Modifier, onTarg
 }
 
 @Composable
-private fun TabletLayout(t: Track, colors: ArtColors, closeDrag: Modifier, onTarget: (LayoutCoordinates) -> Unit) {
+private fun TabletLayout(t: Track, colors: ArtColors, closeDrag: Modifier, onTarget: (LayoutCoordinates) -> Unit, swipeFrac: () -> Float) {
     val lyr = rememberLyrics(t)
     Column(Modifier.fillMaxSize()) {
         Grabber(closeDrag)
@@ -276,7 +368,7 @@ private fun TabletLayout(t: Track, colors: ArtColors, closeDrag: Modifier, onTar
                     val s = minOf(maxWidth - 16.dp, maxHeight - 16.dp, 460.dp)
                     Box(Modifier.size(s).onGloballyPositioned(onTarget))
                 }
-                MetaRow(t)
+                MetaRow(t, swipeFrac)
                 Controls(t, colors)
             }
             Spacer(Modifier.width(32.dp))
@@ -319,9 +411,17 @@ private fun MetaButtons(t: Track) {
     if (item != null) MoreBtn(item, NP.text, bg = NP.btn)
 }
 
+/** العنوان يخفت ويتحرك قليلًا مع سحب الغلاف (القراءة في مرحلة الرسم فقط). */
 @Composable
-private fun MetaRow(t: Track) {
-    Row(Modifier.fillMaxWidth().height(54.dp).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun MetaRow(t: Track, swipeFrac: () -> Float) {
+    Row(
+        Modifier.fillMaxWidth().height(54.dp).padding(top = 4.dp).graphicsLayer {
+            val f = swipeFrac()
+            alpha = 1f - (abs(f) * 1.6f).coerceIn(0f, 1f)
+            translationX = f * 60.dp.toPx()
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         MetaText(t, Modifier.weight(1f))
         MetaButtons(t)
     }

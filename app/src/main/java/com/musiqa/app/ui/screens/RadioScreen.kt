@@ -73,7 +73,16 @@ object QuranData {
     }
 }
 
-private fun play(st: Station) = Player.playTrack(Track.of(st), st.name)
+/**
+ * تشغيل محطة داخل سياق القائمة اللي ظاهرة فيها، عشان السحب على المشغل
+ * (أو التالي/السابق) يتنقل بين محطات نفس القائمة بالترتيب.
+ */
+private fun play(st: Station, list: List<Station> = listOf(st), ctxName: String = st.name) {
+    val l = list.ifEmpty { listOf(st) }
+    val i = l.indexOfFirst { it.uuid == st.uuid }
+    if (i < 0) Player.playTrack(Track.of(st), ctxName)
+    else Player.playList(l.map { Track.of(it) }, i, ctxName)
+}
 
 @Composable
 private fun ChipBtn(label: String, onClick: () -> Unit) {
@@ -122,8 +131,11 @@ fun RadioScreen() {
         item("q", "hrow") {
             val feat = quran?.let { QuranRepo.featured(it) }
             if (feat == null) Row(Modifier.padding(horizontal = d.e), horizontalArrangement = Arrangement.spacedBy(12.dp)) { repeat(3) { Skeleton(Modifier.size(sq), RoundedCornerShape(10.dp)) } }
-            else HRow(feat, key = { it.second.uuid }) { (name, st) ->
-                SquareCard(name, "إذاعة مباشرة", Track.of(st).art, sq, Item.St(st), { play(st) }, Icon.Radio)
+            else {
+                val featList = feat.map { it.second }
+                HRow(feat, key = { it.second.uuid }) { (name, st) ->
+                    SquareCard(name, "إذاعة مباشرة", Track.of(st).art, sq, Item.St(st), { play(st, featList, "إذاعات القرآن الكريم") }, Icon.Radio)
+                }
             }
         }
 
@@ -132,11 +144,11 @@ fun RadioScreen() {
         item("h-live", "sh") { SectionHeader("بث مباشر", Modifier.padding(start = d.e, end = d.e, top = 32.dp, bottom = 12.dp)) { Ui.push(Route.Stations("محطات بلدك", "__local")) } }
         item("live", "hrow") {
             if (live.isEmpty()) Row(Modifier.padding(horizontal = d.e)) { Skeleton(Modifier.size(liveW, liveH), RoundedCornerShape(12.dp)) }
-            else HRow(live, key = { it.uuid }) { st -> LiveCard(st, liveW, liveH, { play(st) }) { Ui.sheet = SheetReq.StationInfo(st) } }
+            else HRow(live, key = { it.uuid }) { st -> LiveCard(st, liveW, liveH, { play(st, live, "بث مباشر") }) { Ui.sheet = SheetReq.StationInfo(st) } }
         }
         if (!top.isNullOrEmpty()) {
             item("h-top", "sh") { SectionHeader("أبرز المحطات", Modifier.padding(start = d.e, end = d.e, top = 32.dp, bottom = 12.dp), sub = "الأكثر استماعًا في الدليل المفتوح") { Ui.push(Route.Stations("أبرز المحطات", "__top")) } }
-            item("top", "hrow") { HRow(top, key = { it.uuid }) { st -> WideCard(st.name, st.country.ifBlank { st.tags.firstOrNull() ?: "" }, Track.of(st).art, wide, Item.St(st)) { play(st) } } }
+            item("top", "hrow") { HRow(top, key = { it.uuid }) { st -> WideCard(st.name, st.country.ifBlank { st.tags.firstOrNull() ?: "" }, Track.of(st).art, wide, Item.St(st)) { play(st, top, "أبرز المحطات") } } }
         }
 
         // ---------- برامج وبودكاست: عربي / English ----------
@@ -165,7 +177,7 @@ fun RadioScreen() {
         item("gen", "hrow") { HRow(RadioRepo.GENRES, key = { it.second }) { (name, tag) -> ChipBtn(name) { Ui.push(Route.Stations(name, tag)) } } }
         if (!arabic.isNullOrEmpty()) {
             item("h-ar", "sh") { SectionHeader("محطات عربية", Modifier.padding(start = d.e, end = d.e, top = 32.dp, bottom = 4.dp)) { Ui.push(Route.Stations("محطات عربية", "__arabic")) } }
-            items(arabic.take(6), key = { "ar" + it.uuid }, contentType = { "st" }) { st -> StationRow(st) { play(st) } }
+            items(arabic.take(6), key = { "ar" + it.uuid }, contentType = { "st" }) { st -> StationRow(st) { play(st, arabic, "محطات عربية") } }
         }
         item("note", "note") {
             Txt("المحطات من Radio Browser وإذاعات القرآن من mp3quran.net، وتُبث من مصادرها مباشرة.", T.footnote, c.text2, Modifier.padding(horizontal = d.e, vertical = 24.dp), maxLines = 3)
@@ -201,16 +213,17 @@ fun QuranPage() {
             }
         }
         val feat = QuranRepo.featured(l)
+        val featList = feat.map { it.second }
         if (q.isBlank()) {
             item("h-f", "sh") { SectionHeader("قرّاء مختارون", Modifier.padding(start = d.e, end = d.e, top = 8.dp, bottom = 4.dp)) }
             items(feat, key = { "f" + it.second.uuid }, contentType = { "st" }) { (name, st) ->
-                StationRow(st.copy(name = name, tags = listOf(st.name))) { play(st) }
+                StationRow(st.copy(name = name, tags = listOf(st.name))) { play(st, featList, "قرّاء مختارون") }
             }
             item("h-a", "sh") { SectionHeader("كل الإذاعات (${l.size})", Modifier.padding(start = d.e, end = d.e, top = 24.dp, bottom = 4.dp)) }
         }
         val nq = com.musiqa.app.data.normalizeAr(q).replace(" ", "")
         val shown = if (nq.isEmpty()) l else l.filter { com.musiqa.app.data.normalizeAr(it.name).replace(" ", "").contains(nq) }
-        items(shown, key = { it.uuid }, contentType = { "st" }) { st -> StationRow(st) { play(st) } }
+        items(shown, key = { it.uuid }, contentType = { "st" }) { st -> StationRow(st) { play(st, shown, "إذاعات القرآن الكريم") } }
     }
 }
 
@@ -240,7 +253,7 @@ fun StationsPage(title: String, tag: String) {
                 Row(Modifier.padding(horizontal = LocalDims.current.e, vertical = 4.dp)) { Skeleton(Modifier.size(48.dp), RoundedCornerShape(6.dp)) }
             }
             l.isEmpty() -> item("e", "empty") { EmptyState(Icon.Radio, "لا محطات", "لم نجد محطات متاحة الآن. تحقق من الاتصال أو جرّب فئة أخرى.") }
-            else -> items(l, key = { it.uuid }, contentType = { "st" }) { st -> StationRow(st) { Player.playTrack(Track.of(st), title) } }
+            else -> items(l, key = { it.uuid }, contentType = { "st" }) { st -> StationRow(st) { play(st, l, title) } }
         }
     }
 }

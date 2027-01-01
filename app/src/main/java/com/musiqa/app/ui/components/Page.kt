@@ -28,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.musiqa.app.ui.Tab
 import com.musiqa.app.ui.Ui
+import com.musiqa.app.ui.screens.CogGlyph
 import com.musiqa.app.ui.theme.LocalColors
 import com.musiqa.app.ui.theme.LocalDims
 import com.musiqa.app.ui.theme.LocalFx
@@ -189,7 +189,7 @@ fun Page(
     }
 }
 
-/** العنوان الكبير مع زر الإعدادات (لا حسابات في التطبيق). */
+/** العنوان الكبير مع زر الإعدادات: ترس بلون التطبيق داخل قرص زجاجي. */
 @Composable
 fun LargeTitle(title: String, state: LazyListState, onSettings: (() -> Unit)?) {
     val d = LocalDims.current
@@ -216,12 +216,10 @@ fun LargeTitle(title: String, state: LazyListState, onSettings: (() -> Unit)?) {
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    Modifier.size(34.dp).clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(Color(0xFF8E8E93), Color(0xFF48484A)))),
+                    Modifier.size(36.dp).glass(CircleShape, c.accent.copy(alpha = .16f), live = false, elevation = 6.dp),
                     contentAlignment = Alignment.Center,
-                ) { Ic(Icon.Gear, Color.White, 20.dp) }
+                ) { CogGlyph(22.dp, c.accent, 2.1f) }
             }
         }
     }
 }
-
